@@ -1,0 +1,24 @@
+{
+  "name": "slow-armada",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @slow-armada/client",
+    "build": "npm run build -w @slow-armada/client",
+    "typecheck": "tsc -p packages/sim && tsc -p packages/sim/test && tsc -p packages/mcp && tsc -p packages/client",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "@types/node": "^22.0.0"
+  }
+}

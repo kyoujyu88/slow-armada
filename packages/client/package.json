@@ -1,0 +1,20 @@
+{
+  "name": "@slow-armada/client",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "PC向けブラウザの画面。シミュレーション核を動かして three.js で描く。",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@slow-armada/sim": "0.0.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "vite": "^8.4.2"
+  }
+}
