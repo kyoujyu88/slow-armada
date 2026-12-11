@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // DOM も Node の型も入れないことで、核が画面やサーバー固有の API に触れたら型チェックで落ちるようにする
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src"]
+}

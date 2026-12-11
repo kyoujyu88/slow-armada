@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>slow-armada（仮）</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #04060c; color: #cfe3ff; overflow: hidden; }
+      body { font-family: system-ui, sans-serif; }
+      #view { position: fixed; inset: 0; }
+      #hud {
+        position: fixed; top: 12px; left: 12px; padding: 8px 12px;
+        background: rgba(8, 14, 28, 0.75); border: 1px solid #1d3355; border-radius: 6px;
+        font-size: 13px; line-height: 1.6; pointer-events: none; white-space: pre;
+      }
+      #note { position: fixed; bottom: 12px; left: 12px; font-size: 12px; color: #6f86a8; }
+    </style>
+  </head>
+  <body>
+    <div id="view"></div>
+    <div id="hud"></div>
+    <div id="note">土台の表示です。星系・艦隊・名前・速さはすべて仮置きです。</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

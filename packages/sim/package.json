@@ -1,0 +1,10 @@
+{
+  "name": "@slow-armada/sim",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "画面に依存しないシミュレーション核。ブラウザでもサーバーでも同じものを動かす。",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

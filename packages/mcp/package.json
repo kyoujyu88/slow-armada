@@ -1,0 +1,13 @@
+{
+  "name": "@slow-armada/mcp",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "（将来）AI が MCP 経由でゲームに参加するための口。いまは置き場所だけ。",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@slow-armada/sim": "0.0.0"
+  }
+}
