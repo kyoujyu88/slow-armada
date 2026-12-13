@@ -3,10 +3,13 @@ import {
   placeholderFactionName,
   placeholderSystemName,
 } from "./placeholders.js";
-import { createRng, nextInt } from "./rng.js";
+import { createRng, nextInt, type RngState } from "./rng.js";
+import { distSq } from "./rules.js";
 import type {
   Faction,
   Fleet,
+  Hazard,
+  HazardKind,
   Hyperlane,
   StarSystem,
   UniverseConfig,
@@ -21,92 +24,191 @@ export function defaultUniverseConfig(seed: number): UniverseConfig {
     factionCount: PLACEHOLDER.factionCount,
     fleetsPerFaction: PLACEHOLDER.fleetsPerFaction,
     shipsPerFleet: PLACEHOLDER.shipsPerFleet,
+    hazards: true,
   };
+}
+
+/** 宇宙を作れなかったときの失敗（星系や母星を必要な数だけ置けないなど）。 */
+export class WorldCreationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorldCreationError";
+  }
 }
 
 /**
  * 設定から最初の宇宙を作る。同じ設定なら必ず同じ宇宙になる。
- * 星系の並べ方やレーンの張り方は土台用の仮のもの。
+ * 星系や母星を必要な数だけ置けないときは、黙って小さい宇宙を作らずに WorldCreationError を投げる。
  */
 export function createWorld(config: UniverseConfig): WorldState {
+  if (config.factionCount < 1) throw new WorldCreationError("勢力が1つもない");
+  if (config.systemCount < config.factionCount) {
+    throw new WorldCreationError("星系の数が勢力の数より少ない");
+  }
   const rng = createRng(config.seed);
 
   const systems = placeSystems(config.systemCount, rng);
-  const hyperlanes = connectNearest(systems, PLACEHOLDER.hyperlanesPerSystem);
+  if (systems.length < config.systemCount) {
+    throw new WorldCreationError(
+      `星系を ${config.systemCount} 個置けなかった（置けたのは ${systems.length} 個）`,
+    );
+  }
+  const hyperlanes = buildLanes(systems, PLACEHOLDER.shortcutLanesPerSystem);
+  const homeIds = pickHomes(systems, config.factionCount, rng);
 
   const factions: Faction[] = [];
   for (let i = 0; i < config.factionCount; i++) {
-    factions.push({ id: i, name: placeholderFactionName(i) });
+    const home = homeIds[i]!;
+    factions.push({ id: i, name: placeholderFactionName(i), home, defeated: false });
+    systems[home]!.owner = i;
   }
 
-  // 勢力ごとに重ならない母星系を選び、そこに艦隊を置く
-  const homeIds: number[] = [];
-  while (homeIds.length < Math.min(config.factionCount, systems.length)) {
-    const id = nextInt(rng, systems.length);
-    if (!homeIds.includes(id)) homeIds.push(id);
-  }
+  const hazards = config.hazards ? placeHazards(systems, homeIds, rng) : [];
 
   const fleets: Fleet[] = [];
   for (const faction of factions) {
-    const home = systems[homeIds[faction.id] ?? 0];
-    if (!home) continue;
+    const home = systems[faction.home]!;
     for (let j = 0; j < config.fleetsPerFaction; j++) {
       fleets.push({
         id: fleets.length,
         owner: faction.id,
         ships: config.shipsPerFleet,
+        hp: config.shipsPerFleet * PLACEHOLDER.shipHp,
         position: { x: home.position.x, y: home.position.y },
         atSystem: home.id,
         order: { kind: "idle" },
+        inCombat: false,
+        retreat: null,
+        destroyed: false,
       });
     }
   }
 
-  return { tick: 0, rng, factions, systems, hyperlanes, fleets };
+  return { tick: 0, rng, factions, systems, hyperlanes, hazards, fleets, result: null };
 }
 
-function placeSystems(count: number, rng: { seed: number }): StarSystem[] {
+function placeSystems(count: number, rng: RngState): StarSystem[] {
   const size = PLACEHOLDER.universeSize;
   const minDistSq = PLACEHOLDER.minSystemDistance ** 2;
   const systems: StarSystem[] = [];
   // 座標は整数にして、作る段階で小数の誤差が入らないようにする
-  for (let attempt = 0; systems.length < count && attempt < count * 200; attempt++) {
+  for (let attempt = 0; systems.length < count && attempt < count * 400; attempt++) {
     const x = nextInt(rng, size + 1) - size / 2;
     const y = nextInt(rng, size + 1) - size / 2;
-    const tooClose = systems.some((s) => {
-      const dx = s.position.x - x;
-      const dy = s.position.y - y;
-      return dx * dx + dy * dy < minDistSq;
-    });
-    if (tooClose) continue;
+    const p = { x, y };
+    if (systems.some((s) => distSq(s.position, p) < minDistSq)) continue;
     const id = systems.length;
-    systems.push({ id, name: placeholderSystemName(id), position: { x, y } });
+    systems.push({ id, name: placeholderSystemName(id), position: p, owner: null, capture: null });
   }
   return systems;
 }
 
-function connectNearest(systems: StarSystem[], perSystem: number): Hyperlane[] {
+/**
+ * レーンを張る。まず全部の星系をつなぐ骨組み（最小全域木）を作り、
+ * そこへ各星系から近い星系への近道を足す。骨組みがあるので、どの乱数でも網が途中で分かれない。
+ */
+export function buildLanes(systems: StarSystem[], shortcutsPerSystem: number): Hyperlane[] {
   const keys = new Set<string>();
   const lanes: Hyperlane[] = [];
+  const add = (p: number, q: number): void => {
+    const a = Math.min(p, q);
+    const b = Math.max(p, q);
+    const key = `${a}-${b}`;
+    if (keys.has(key)) return;
+    keys.add(key);
+    lanes.push({ a, b });
+  };
+
+  // 骨組み（プリム法）。距離が同じときは id の小さい方を選んで並びを揺らさない
+  const n = systems.length;
+  if (n > 0) {
+    const inTree = new Array<boolean>(n).fill(false);
+    inTree[0] = true;
+    for (let added = 1; added < n; added++) {
+      let bestFrom = -1;
+      let bestTo = -1;
+      let bestD = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (!inTree[i]) continue;
+        for (let j = 0; j < n; j++) {
+          if (inTree[j]) continue;
+          const d = distSq(systems[i]!.position, systems[j]!.position);
+          if (d < bestD || (d === bestD && (j < bestTo || (j === bestTo && i < bestFrom)))) {
+            bestD = d;
+            bestFrom = i;
+            bestTo = j;
+          }
+        }
+      }
+      inTree[bestTo] = true;
+      add(bestFrom, bestTo);
+    }
+  }
+
+  // 近道
   for (const s of systems) {
     const nearest = systems
       .filter((o) => o.id !== s.id)
-      .map((o) => {
-        const dx = o.position.x - s.position.x;
-        const dy = o.position.y - s.position.y;
-        return { id: o.id, d: dx * dx + dy * dy };
-      })
-      // 距離が同じときは id で決めて、並びが揺れないようにする
+      .map((o) => ({ id: o.id, d: distSq(o.position, s.position) }))
       .sort((p, q) => p.d - q.d || p.id - q.id)
-      .slice(0, perSystem);
-    for (const n of nearest) {
-      const a = Math.min(s.id, n.id);
-      const b = Math.max(s.id, n.id);
-      const key = `${a}-${b}`;
-      if (keys.has(key)) continue;
-      keys.add(key);
-      lanes.push({ a, b });
-    }
+      .slice(0, shortcutsPerSystem);
+    for (const o of nearest) add(s.id, o.id);
   }
   return lanes.sort((p, q) => p.a - q.a || p.b - q.b);
+}
+
+/** 母星を選ぶ。最初の勢力は乱数で、残りはそれまでの母星から一番遠い星系にする。 */
+function pickHomes(systems: StarSystem[], count: number, rng: RngState): number[] {
+  const homes: number[] = [];
+  if (systems.length < count) {
+    throw new WorldCreationError("母星にする星系が足りない");
+  }
+  homes.push(nextInt(rng, systems.length));
+  while (homes.length < count) {
+    let best = -1;
+    let bestD = -1;
+    for (const s of systems) {
+      if (homes.includes(s.id)) continue;
+      let nearestHome = Infinity;
+      for (const h of homes) nearestHome = Math.min(nearestHome, distSq(s.position, systems[h]!.position));
+      if (nearestHome > bestD) {
+        bestD = nearestHome;
+        best = s.id;
+      }
+    }
+    if (best < 0) throw new WorldCreationError("母星にする星系が足りない");
+    homes.push(best);
+  }
+  return homes;
+}
+
+/** 宙域を置く。母星には重ねない。置ける場所が見つからなかった分は置かない。 */
+function placeHazards(systems: StarSystem[], homeIds: number[], rng: RngState): Hazard[] {
+  const plan: HazardKind[] = [];
+  for (let i = 0; i < PLACEHOLDER.reefCount; i++) plan.push("reef");
+  for (let i = 0; i < PLACEHOLDER.darkCount; i++) plan.push("dark");
+  for (let i = 0; i < PLACEHOLDER.stormCount; i++) plan.push("storm");
+
+  const size = PLACEHOLDER.universeSize;
+  const span = PLACEHOLDER.hazardRadiusMax - PLACEHOLDER.hazardRadiusMin;
+  const hazards: Hazard[] = [];
+  for (const kind of plan) {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const radius = PLACEHOLDER.hazardRadiusMin + nextInt(rng, span + 1);
+      const center = {
+        x: nextInt(rng, size + 1) - size / 2,
+        y: nextInt(rng, size + 1) - size / 2,
+      };
+      // 母星から少し離す（母星のまわりで艦隊が身動きできなくならないように）
+      const margin = radius + PLACEHOLDER.engageRange;
+      const nearHome = homeIds.some(
+        (h) => distSq(systems[h]!.position, center) < margin * margin,
+      );
+      if (nearHome) continue;
+      const phase = kind === "storm" ? nextInt(rng, PLACEHOLDER.stormPeriodTicks) : 0;
+      hazards.push({ id: hazards.length, kind, center, radius, phase });
+      break;
+    }
+  }
+  return hazards;
 }

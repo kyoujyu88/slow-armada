@@ -1,6 +1,28 @@
 export * from "./types.js";
 export { PLACEHOLDER, placeholderFactionName, placeholderSystemName } from "./placeholders.js";
 export { createRng, nextInt, nextUint32, type RngState } from "./rng.js";
-export { createWorld, defaultUniverseConfig } from "./world.js";
-export { step, type SimEvent } from "./step.js";
+export { buildLanes, createWorld, defaultUniverseConfig, WorldCreationError } from "./world.js";
+export { commandRejectReason, step, type SimEvent } from "./step.js";
 export { cloneState, hashState } from "./hash.js";
+export { builtinAiCommands } from "./ai.js";
+export {
+  dist,
+  distSq,
+  fleetStatus,
+  gatePosition,
+  isExposed,
+  isInside,
+  isInsideKind,
+  isLaneClosed,
+  isOnLane,
+  isVisibleTo,
+  lanePath,
+  nearestSystem,
+  neighbors,
+  ownedSystems,
+  planLegs,
+  retreatBlockedReason,
+  retreatTarget,
+  segmentTouchesCircle,
+  type FleetStatus,
+} from "./rules.js";
