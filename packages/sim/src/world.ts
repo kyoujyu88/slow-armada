@@ -4,7 +4,7 @@ import {
   placeholderSystemName,
 } from "./placeholders.js";
 import { createRng, nextInt, type RngState } from "./rng.js";
-import { distSq } from "./rules.js";
+import { distSq, segmentTouchesCircle } from "./rules.js";
 import type {
   Faction,
   Fleet,
@@ -63,7 +63,7 @@ export function createWorld(config: UniverseConfig): WorldState {
     systems[home]!.owner = i;
   }
 
-  const hazards = config.hazards ? placeHazards(systems, homeIds, rng) : [];
+  const hazards = config.hazards ? placeHazards(systems, hyperlanes, homeIds, rng) : [];
 
   const fleets: Fleet[] = [];
   for (const faction of factions) {
@@ -183,7 +183,12 @@ function pickHomes(systems: StarSystem[], count: number, rng: RngState): number[
 }
 
 /** 宙域を置く。母星には重ねない。置ける場所が見つからなかった分は置かない。 */
-function placeHazards(systems: StarSystem[], homeIds: number[], rng: RngState): Hazard[] {
+function placeHazards(
+  systems: StarSystem[],
+  lanes: Hyperlane[],
+  homeIds: number[],
+  rng: RngState,
+): Hazard[] {
   const plan: HazardKind[] = [];
   for (let i = 0; i < PLACEHOLDER.reefCount; i++) plan.push("reef");
   for (let i = 0; i < PLACEHOLDER.darkCount; i++) plan.push("dark");
@@ -205,10 +210,43 @@ function placeHazards(systems: StarSystem[], homeIds: number[], rng: RngState): 
         (h) => distSq(systems[h]!.position, center) < margin * margin,
       );
       if (nearHome) continue;
+      // 嵐は、重なるレーンを（ほかの嵐の分も合わせて）すべて除いてもレーンの網が分かれない所にだけ置く。
+      // 閉じている間もレーンでたどれる回り道が必ず残るようにするため（仕様書「宙域」の章）。
+      if (kind === "storm") {
+        const storms = [...hazards.filter((h) => h.kind === "storm"), { center, radius }];
+        const open = lanes.filter((lane) => {
+          const a = systems[lane.a]!.position;
+          const b = systems[lane.b]!.position;
+          return !storms.some((h) => segmentTouchesCircle(a, b, h.center, h.radius));
+        });
+        if (!isConnected(systems.length, open)) continue;
+      }
       const phase = kind === "storm" ? nextInt(rng, PLACEHOLDER.stormPeriodTicks) : 0;
       hazards.push({ id: hazards.length, kind, center, radius, phase });
       break;
     }
   }
   return hazards;
+}
+
+/** レーンだけで全部の星系がつながっているか。 */
+export function isConnected(count: number, lanes: readonly Hyperlane[]): boolean {
+  if (count === 0) return true;
+  const adj: number[][] = Array.from({ length: count }, () => []);
+  for (const l of lanes) {
+    adj[l.a]!.push(l.b);
+    adj[l.b]!.push(l.a);
+  }
+  const seen = new Set<number>([0]);
+  const stack = [0];
+  while (stack.length > 0) {
+    const v = stack.pop()!;
+    for (const w of adj[v]!) {
+      if (!seen.has(w)) {
+        seen.add(w);
+        stack.push(w);
+      }
+    }
+  }
+  return seen.size === count;
 }

@@ -5,7 +5,9 @@ import {
   createWorld,
   defaultUniverseConfig,
   distSq,
+  isConnected,
   neighbors,
+  segmentTouchesCircle,
   type WorldState,
 } from "../src/index.js";
 
@@ -67,6 +69,23 @@ describe("宇宙の作成", () => {
       }
     }
     expect([...kinds].sort()).toEqual(["dark", "reef", "storm"]);
+  });
+
+  it("嵐に重なるレーンをすべて除いても、レーンの網は分かれない（回り道が残る）", () => {
+    let storms = 0;
+    for (let seed = 0; seed < 1000; seed++) {
+      const world = createWorld(defaultUniverseConfig(seed));
+      const s = world.hazards.filter((h) => h.kind === "storm");
+      storms += s.length;
+      const open = world.hyperlanes.filter((l) => {
+        const a = world.systems[l.a]!.position;
+        const b = world.systems[l.b]!.position;
+        return !s.some((h) => segmentTouchesCircle(a, b, h.center, h.radius));
+      });
+      expect(isConnected(world.systems.length, open)).toBe(true);
+    }
+    // 置ける場所が見つからずに嵐のない宇宙もあるが、ほとんどの宇宙には嵐がある
+    expect(storms).toBeGreaterThan(800);
   });
 
   it("宙域なしの設定では宙域を置かない", () => {

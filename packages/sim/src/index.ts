@@ -1,7 +1,7 @@
 export * from "./types.js";
 export { PLACEHOLDER, placeholderFactionName, placeholderSystemName } from "./placeholders.js";
 export { createRng, nextInt, nextUint32, type RngState } from "./rng.js";
-export { buildLanes, createWorld, defaultUniverseConfig, WorldCreationError } from "./world.js";
+export { buildLanes, createWorld, defaultUniverseConfig, isConnected, WorldCreationError } from "./world.js";
 export { commandRejectReason, step, type SimEvent } from "./step.js";
 export { cloneState, hashState } from "./hash.js";
 export { builtinAiCommands } from "./ai.js";
