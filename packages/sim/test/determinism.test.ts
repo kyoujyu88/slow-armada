@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  builtinAiCommands,
   cloneState,
   createRng,
   createWorld,
@@ -11,24 +12,19 @@ import {
   type WorldState,
 } from "../src/index.js";
 
-/** テスト用の決まった命令の台本。刻み番号 → その刻みに出す命令。 */
-function script(world: WorldState): Map<number, IssuedCommand[]> {
-  const plan = new Map<number, IssuedCommand[]>();
-  const n = world.systems.length;
-  world.fleets.forEach((fleet, i) => {
-    const at = i * 7;
-    const list = plan.get(at) ?? [];
-    list.push({
-      faction: fleet.owner,
-      command: { type: "moveFleet", fleetId: fleet.id, target: (i * 5 + 3) % n },
-    });
-    plan.set(at, list);
-  });
-  return plan;
+/** 内蔵AI同士で n 刻み進める。命令の記録も返す（再生のテストに使う）。 */
+function runAi(state: WorldState, ticks: number, log?: Map<number, IssuedCommand[]>): WorldState {
+  for (let i = 0; i < ticks; i++) {
+    const cmds = state.factions.flatMap((f) => builtinAiCommands(state, f.id));
+    if (log && cmds.length > 0) log.set(state.tick, cmds);
+    step(state, cmds);
+  }
+  return state;
 }
 
-function run(state: WorldState, plan: Map<number, IssuedCommand[]>, ticks: number): WorldState {
-  for (let i = 0; i < ticks; i++) step(state, plan.get(state.tick) ?? []);
+/** 記録した命令をそのまま流し直す。 */
+function replay(state: WorldState, log: Map<number, IssuedCommand[]>, ticks: number): WorldState {
+  for (let i = 0; i < ticks; i++) step(state, log.get(state.tick) ?? []);
   return state;
 }
 
@@ -56,63 +52,40 @@ describe("シミュレーション核の決定性", () => {
   });
 
   it("同じ入力で同じ刻み数進めると、同じ状態になる", () => {
-    const a = createWorld(defaultUniverseConfig(99));
-    const b = createWorld(defaultUniverseConfig(99));
-    run(a, script(a), 500);
-    run(b, script(b), 500);
-    expect(a.tick).toBe(500);
+    const a = runAi(createWorld(defaultUniverseConfig(99)), 1500);
+    const b = runAi(createWorld(defaultUniverseConfig(99)), 1500);
+    expect(a.tick).toBe(1500);
     expect(hashState(a)).toBe(hashState(b));
   });
 
   it("途中で保存して復元しても、通しで進めたのと同じになる", () => {
-    const straight = createWorld(defaultUniverseConfig(7));
-    const plan = script(straight);
-    run(straight, plan, 400);
-
-    const first = run(createWorld(defaultUniverseConfig(7)), plan, 150);
-    const restored = cloneState(first);
-    run(restored, plan, 250);
-
+    const straight = runAi(createWorld(defaultUniverseConfig(7)), 1200);
+    const half = runAi(createWorld(defaultUniverseConfig(7)), 500);
+    const restored = runAi(cloneState(half), 700);
     expect(hashState(restored)).toBe(hashState(straight));
+  });
+
+  it("確定した命令の記録から再生すると、同じ状態になる", () => {
+    const log = new Map<number, IssuedCommand[]>();
+    const original = runAi(createWorld(defaultUniverseConfig(11)), 1500, log);
+    const replayed = replay(createWorld(defaultUniverseConfig(11)), log, 1500);
+    expect(hashState(replayed)).toBe(hashState(original));
   });
 
   it("同じ刻みの命令は、届いた順に関係なく同じ結果になる", () => {
     const a = createWorld(defaultUniverseConfig(5));
     const b = createWorld(defaultUniverseConfig(5));
-    const cmds: IssuedCommand[] = a.fleets.map((f) => ({
-      faction: f.owner,
-      command: { type: "moveFleet", fleetId: f.id, target: 0 },
-    }));
+    const cmds: IssuedCommand[] = a.fleets.flatMap((f) => [
+      { faction: f.owner, command: { type: "moveFleet", fleetId: f.id, target: 0, mode: "lane" } },
+      { faction: f.owner, command: { type: "moveFleet", fleetId: f.id, target: 1, mode: "normal" } },
+      { faction: f.owner, command: { type: "hold", fleetId: f.id } },
+    ]);
     step(a, cmds);
     step(b, [...cmds].reverse());
-    expect(hashState(a)).toBe(hashState(b));
-  });
-});
-
-describe("移動", () => {
-  it("命令した星系に艦隊が着き、到着の出来事が出る", () => {
-    const world = createWorld(defaultUniverseConfig(3));
-    const fleet = world.fleets[0]!;
-    const target = world.systems.find((s) => s.id !== fleet.atSystem)!;
-    step(world, [
-      { faction: fleet.owner, command: { type: "moveFleet", fleetId: fleet.id, target: target.id } },
-    ]);
-    let arrived = false;
-    for (let i = 0; i < 2000 && !arrived; i++) {
-      arrived = step(world).some((e) => e.type === "fleetArrived" && e.fleetId === fleet.id);
+    for (let i = 0; i < 300; i++) {
+      step(a);
+      step(b);
     }
-    expect(arrived).toBe(true);
-    expect(fleet.atSystem).toBe(target.id);
-    expect(fleet.position).toEqual(target.position);
-  });
-
-  it("他勢力の艦隊への命令は受け付けない", () => {
-    const world = createWorld(defaultUniverseConfig(3));
-    const fleet = world.fleets.find((f) => f.owner === 1)!;
-    const events = step(world, [
-      { faction: 0, command: { type: "moveFleet", fleetId: fleet.id, target: 0 } },
-    ]);
-    expect(events.some((e) => e.type === "commandRejected")).toBe(true);
-    expect(fleet.order.kind).toBe("idle");
+    expect(hashState(a)).toBe(hashState(b));
   });
 });

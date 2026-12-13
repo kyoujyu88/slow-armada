@@ -7,19 +7,32 @@
     <style>
       html, body { margin: 0; height: 100%; background: #04060c; color: #cfe3ff; overflow: hidden; }
       body { font-family: system-ui, sans-serif; }
-      #view { position: fixed; inset: 0; }
-      #hud {
-        position: fixed; top: 12px; left: 12px; padding: 8px 12px;
-        background: rgba(8, 14, 28, 0.75); border: 1px solid #1d3355; border-radius: 6px;
+      #view { position: fixed; inset: 0; cursor: crosshair; }
+      .panel {
+        position: fixed; padding: 8px 12px;
+        background: rgba(8, 14, 28, 0.78); border: 1px solid #1d3355; border-radius: 6px;
         font-size: 13px; line-height: 1.6; pointer-events: none; white-space: pre;
       }
-      #note { position: fixed; bottom: 12px; left: 12px; font-size: 12px; color: #6f86a8; }
+      #hud { top: 12px; left: 12px; }
+      #log { top: 12px; right: 12px; min-width: 240px; color: #a9c2e6; }
+      #help { bottom: 12px; left: 12px; font-size: 12px; color: #7f97bb; }
+      #banner {
+        position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
+        font-size: 28px; padding: 16px 32px; background: rgba(8, 14, 28, 0.9);
+        border: 1px solid #3a5f99; border-radius: 8px;
+      }
     </style>
   </head>
   <body>
     <div id="view"></div>
-    <div id="hud"></div>
-    <div id="note">土台の表示です。星系・艦隊・名前・速さはすべて仮置きです。</div>
+    <div id="hud" class="panel"></div>
+    <div id="log" class="panel"></div>
+    <div id="help" class="panel">自軍（青）対 内蔵AI（赤）。敵の艦隊をすべて沈めると勝ち。
+艦隊をクリックで選ぶ（Tab で切り替え）。星系をクリックでハイパーレーンで向かう、Shift+クリックで通常航行。
+R 撤退（交戦中だけ）  H 待機  Space 一時停止  1・2・3 速さ  N 新しい宇宙
+茶色: 暗礁宙域（遅くなる）  黒: 暗黒空間（中が見えない、撤退できない）  青: 宙域嵐（レーンが時々閉じる、赤い線）
+星系・艦隊・数字・色はすべて仮置きです。</div>
+    <div id="banner" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
