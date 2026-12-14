@@ -157,13 +157,41 @@ export function buildLanes(systems: StarSystem[], shortcutsPerSystem: number): H
   return lanes.sort((p, q) => p.a - q.a || p.b - q.b);
 }
 
-/** 母星を選ぶ。最初の勢力は乱数で、残りはそれまでの母星から一番遠い星系にする。 */
+/**
+ * 母星を選ぶ。
+ * 2勢力以上のときは、いちばん遠く離れた2つの星系を最初の2勢力の母星にし、どちらをどの勢力にするかは乱数で決める。
+ * 3勢力目からは、それまでの母星から一番遠い星系にする。1勢力だけなら乱数で選ぶ。
+ *
+ * 以前は「最初の勢力は乱数、次はそこから一番遠い星系」としていたが、それだと最初の勢力の母星は
+ * 真ん中寄り（レーンが多く、どの星系にも近い）、次の勢力は端になりやすく、内蔵AI同士で
+ * 端の側が2倍ほど勝ち越していた（種0〜499で 139勝 対 294勝）。両方を端に置くと位置の差が小さくなる。
+ */
 function pickHomes(systems: StarSystem[], count: number, rng: RngState): number[] {
   const homes: number[] = [];
   if (systems.length < count) {
     throw new WorldCreationError("母星にする星系が足りない");
   }
-  homes.push(nextInt(rng, systems.length));
+  if (count <= 0) return [];
+  if (count === 1) return [nextInt(rng, systems.length)];
+
+  let a = -1;
+  let b = -1;
+  let bestPair = -1;
+  for (const s of systems) {
+    for (const t of systems) {
+      if (t.id <= s.id) continue;
+      const d = distSq(s.position, t.position);
+      if (d > bestPair) {
+        bestPair = d;
+        a = s.id;
+        b = t.id;
+      }
+    }
+  }
+  if (a < 0) throw new WorldCreationError("母星にする星系が足りない");
+  if (nextInt(rng, 2) === 1) homes.push(b, a);
+  else homes.push(a, b);
+
   while (homes.length < count) {
     let best = -1;
     let bestD = -1;
