@@ -9,6 +9,7 @@ import {
   type WorldState,
 } from "@slow-armada/sim";
 import {
+  LIST_TTL_TICKS,
   LLM_PLACEHOLDER,
   LlmAdmiral,
   LlmError,
@@ -171,6 +172,44 @@ describe("ローカルLLMの提督", () => {
     // 撃ち合いの方を先に聞き直している
     const again = llm.requests.at(-1)!;
     expect(again.user).toContain("交戦中");
+  });
+
+  it("返事が一覧の期限より遅れても失敗とは数えず、使える命令が届くまで内蔵AIが動かす", async () => {
+    const world = fresh();
+    const llm = new MockLlm(() => "hold");
+    const admiral = new LlmAdmiral(AI, llm);
+    await run(world, admiral, 1);
+    const asked = llm.requests[0]!;
+    const fleetId = (asked.schema as { properties: Record<string, { enum: number[] }> }).properties["fleetId"]!.enum[0]!;
+    // 画面の4倍速で10秒ほど考えたつもりで、一覧の期限を越えるまで返事を待たせる
+    const waiting = await run(world, admiral, LIST_TTL_TICKS + 50);
+    expect(waiting.issued.filter((c) => c.command.fleetId === fleetId)).toEqual([]);
+    void pickFirst(asked).then((t) => llm.held[0]!(t));
+    await flush();
+    // 古い返事は使わず聞き直す。聞き直しの返事を待つ間も、この艦隊は内蔵AIが動かす
+    const after = await run(world, admiral, 50);
+    expect(llm.requests.length).toBeGreaterThan(1);
+    expect(after.issued.some((c) => c.command.fleetId === fleetId)).toBe(true);
+    expect(admiral.status()).toMatchObject({ mode: "llm", failed: 0 });
+  });
+
+  it("読める形でも一覧にない番号が続いたら内蔵AIに切り替え、試し直しでも戻ったことにしない", async () => {
+    const world = fresh();
+    const llm = new MockLlm((req) => {
+      const s = req.schema as { properties: Record<string, { enum: unknown[] }> };
+      return Promise.resolve(
+        JSON.stringify({ listId: s.properties["listId"]!.enum[0], fleetId: s.properties["fleetId"]!.enum[0], option: 99 }),
+      );
+    });
+    const admiral = new LlmAdmiral(AI, llm, { retryAfterTicks: 20 });
+    for (let i = 0; i < 30 && admiral.status().mode === "llm" && !world.result; i++) await run(world, admiral, 100);
+    expect(admiral.status()).toMatchObject({ mode: "fallback", reason: "ローカルLLMの返事がうまくいかない" });
+    admiral.takeNotes();
+    const before = llm.requests.length;
+    await run(world, admiral, 100);
+    expect(llm.requests.length).toBeGreaterThan(before); // 試し直してはいる
+    expect(admiral.status().mode).toBe("fallback");
+    expect(admiral.takeNotes().some((n) => n.includes("戻しました"))).toBe(false);
   });
 
   it("番号の外の返事は受け付けない", () => {

@@ -80,13 +80,23 @@ interface FleetMemo {
   lastAsk: number;
   /** 返事を待っている。 */
   pending: boolean;
-  /** LLM の判断がうまくいかなかったので、次の問い合わせまで内蔵AIに任せている。 */
+  /**
+   * LLM の判断がうまくいかなかったので、内蔵AIに任せている。
+   * 問い合わせ直しの間も続け、LLM から使える命令が届いたときにだけ外す。
+   */
   builtin: boolean;
 }
 
+/** 問い合わせたときの一覧。返事がこの中から選んでいるかを確かめる。 */
+interface Asked {
+  listId: string;
+  fleetId: FleetId;
+  options: number[];
+}
+
 type Reply =
-  | { fleetId: FleetId; text: string }
-  | { fleetId: FleetId; error: LlmErrorKind; message: string };
+  | { fleetId: FleetId; asked: Asked; text: string }
+  | { fleetId: FleetId; asked: Asked; error: LlmErrorKind; message: string };
 
 export class LlmAdmiral {
   readonly port: AdmiralPort;
@@ -224,7 +234,7 @@ export class LlmAdmiral {
       m.priority = 1;
       const o = this.port.observe(state, fleetId);
       if (!o || o.options.length === 0) continue; // 撤退を始めた後などは選べる命令がない
-      m.builtin = false;
+      // 内蔵AIに任せている艦隊は、使える命令が届くまで内蔵AIのまま（待つ間に止まらないように）
       this.send(state, fleetId, o);
     }
   }
@@ -249,6 +259,7 @@ export class LlmAdmiral {
       m.lastAsk = state.tick;
     }
     this.inFlight += 1;
+    const asked: Asked = { listId: o.listId, fleetId: o.fleet.id, options: o.options.map((x) => x.number) };
     this.client
       .complete({
         system: this.opts.systemPrompt,
@@ -257,10 +268,11 @@ export class LlmAdmiral {
         timeoutMs: this.opts.timeoutMs,
       })
       .then(
-        (text) => this.ready.push({ fleetId, text }),
+        (text) => this.ready.push({ fleetId, asked, text }),
         (e: unknown) =>
           this.ready.push({
             fleetId,
+            asked,
             error: e instanceof LlmError ? e.kind : "unreachable",
             message: e instanceof Error ? e.message : String(e),
           }),
@@ -285,7 +297,14 @@ export class LlmAdmiral {
         this.fail(state, r.fleetId, "badReply", "返事を読めなかった");
         continue;
       }
-      // 読める返事が届いた＝つながっている
+      // 問い合わせた一覧の中から選んでいなければ失敗（スキーマを守らないつなぎ先）。
+      // 連続失敗を数え直す前に確かめないと、この形の返事が続いても内蔵AIに切り替わらない。
+      const a = r.asked;
+      if (reply.listId !== a.listId || reply.fleetId !== a.fleetId || !a.options.includes(reply.option)) {
+        this.fail(state, r.fleetId, "badReply", "問い合わせた一覧にない返事");
+        continue;
+      }
+      // 一覧どおりの返事が届いた＝つながっている
       this.failuresInRow = 0;
       if (this.mode === "fallback") this.recover();
 
@@ -296,12 +315,8 @@ export class LlmAdmiral {
         out.push(result.issued);
         continue;
       }
-      if (result.reason === "unknownList" || result.reason === "otherFleet" || result.reason === "unknownOption") {
-        // スキーマで縛っているのに違う番号が来た（スキーマを守らないつなぎ先）
-        this.fail(state, r.fleetId, "badReply", `受け付けない返事（${result.reason}）`);
-        continue;
-      }
-      // 考えている間に状況が変わった。LLM のせいではないので、この艦隊だけ次の問い合わせまで内蔵AIに任せる
+      // 一覧どおりなのに使えない＝考えている間に一覧が古くなった・状況が変わった（unknownList は期限切れで消えた一覧）。
+      // LLM のせいではないので失敗には数えず、この艦隊は使える命令が届くまで内蔵AIに任せる
       if (m) {
         m.builtin = true;
         m.want = true;
@@ -331,8 +346,9 @@ export class LlmAdmiral {
   private recover(): void {
     this.mode = "llm";
     this.reason = null;
+    // 各艦隊は LLM から使える命令が届くまで内蔵AIのまま
     for (const m of this.memo.values()) {
-      m.builtin = false;
+      m.builtin = true;
       m.want = true;
     }
     this.notes.push("ローカルLLMの返事が戻ったので、敵の提督をローカルLLMに戻しました");
