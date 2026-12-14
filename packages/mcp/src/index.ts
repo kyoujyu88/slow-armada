@@ -1,8 +1,10 @@
 /**
  * 提督AI（LLM など）がゲームに参加するための口。
  *
- * いまあるのは、MCP の2つの道具「状況を見る」「命令を出す」の中身（admiral.ts）。
- * MCP サーバーとしての受け答えと、ローカルLLMへのつなぎ込みは次の段階で作る。
+ * - admiral.ts: MCP の2つの道具「状況を見る」「命令を出す」の中身。
+ * - llm-client.ts: ローカルLLM（Ollama、OpenAI 互換のサーバー）への問い合わせ。
+ * - llm-admiral.ts: ローカルLLMの提督。つながらないときや返事が壊れているときは内蔵AIで続ける。
+ * MCP サーバーとしての受け答え（外のAIがつなぐ口）は次の段階で作る。
  *
  * 守ること:
  * - シミュレーション核（@slow-armada/sim）の公開されたものだけを使い、画面には依存しない。
@@ -18,3 +20,24 @@ export {
   type Observation,
   type Option,
 } from "./admiral.js";
+export {
+  DEFAULT_BASE_URL,
+  LlmError,
+  createLlmClient,
+  type CompleteRequest,
+  type FetchLike,
+  type LlmClient,
+  type LlmClientOptions,
+  type LlmErrorKind,
+  type LlmProvider,
+  type ResponseLike,
+} from "./llm-client.js";
+export {
+  DEFAULT_SYSTEM_PROMPT,
+  LLM_PLACEHOLDER,
+  LlmAdmiral,
+  parseReply,
+  replySchema,
+  type AdmiralStatus,
+  type LlmAdmiralOptions,
+} from "./llm-admiral.js";

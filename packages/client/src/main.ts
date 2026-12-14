@@ -16,12 +16,17 @@ import {
   type Vec2,
   type WorldState,
 } from "@slow-armada/sim";
+import { LlmAdmiral, createLlmClient, type LlmProvider } from "@slow-armada/mcp";
 import { SimClock } from "./clock.js";
 import { Renderer } from "./render.js";
 
 /**
- * 最初に遊べる範囲: 人間（勢力0）対 内蔵AI（勢力1）。
- * 敵の提督をローカルLLMに任せるつなぎ込みは次の段階（いまは内蔵AIだけ）。
+ * 最初に遊べる範囲: 人間（勢力0）対 敵（勢力1）。
+ * 敵の提督は、URL に llm と model を付けるとローカルLLM、付けなければ内蔵AI。
+ * ローカルLLMにつながらない・返事が壊れているときは、内蔵AIで続ける。
+ *   例: ?llm=ollama&model=qwen3:8b
+ *       ?llm=openai&llmUrl=http://localhost:8080&model=任意の名前（llama.cpp の llama-server、LM Studio など）
+ *       think=0 を付けると、Ollama の考えるモデルに考える手順を使わせない
  */
 const HUMAN: FactionId = 0;
 const AI: FactionId = 1;
@@ -36,6 +41,23 @@ const seedParam = Number(params.get("seed"));
 const SEED = Number.isInteger(seedParam) && params.has("seed") ? seedParam : 20261211;
 
 const world = createWorld(defaultUniverseConfig(SEED));
+const admiral = makeAdmiral(params);
+
+function makeAdmiral(p: URLSearchParams): LlmAdmiral | null {
+  const provider = p.get("llm");
+  const model = p.get("model");
+  if (provider !== "ollama" && provider !== "openai") return null;
+  if (!model) return null;
+  const think = p.get("think");
+  const client = createLlmClient({
+    provider: provider satisfies LlmProvider,
+    model,
+    ...(p.get("llmUrl") ? { baseUrl: p.get("llmUrl")! } : {}),
+    ...(think === "0" ? { think: false } : think === "1" ? { think: true } : {}),
+    fetch: (url, init) => window.fetch(url, init as RequestInit),
+  });
+  return new LlmAdmiral(AI, client);
+}
 const view = document.getElementById("view")!;
 const hud = document.getElementById("hud")!;
 const log = document.getElementById("log")!;
@@ -46,6 +68,7 @@ const clock = new SimClock(TICK_MS);
 let selected: FleetId | null = world.fleets.find((f) => f.owner === HUMAN)?.id ?? null;
 let pending: IssuedCommand[] = [];
 let previous = new Map<FleetId, Vec2>();
+let lastEvents: SimEvent[] = [];
 const logLines: string[] = [];
 
 // タブが裏にある間は止める（戻ったときに一気に進めない）
@@ -179,7 +202,8 @@ window.addEventListener("keydown", (ev) => {
   }
   if (ev.key === "n" || ev.key === "N") {
     const next = Math.floor(Math.random() * 1_000_000);
-    location.search = `?seed=${next}`;
+    params.set("seed", String(next)); // ローカルLLMの指定はそのまま残す
+    location.search = params.toString();
     return;
   }
   if (selected === null || world.result) return;
@@ -195,6 +219,7 @@ function hudText(): string {
   const mineSystems = world.systems.filter((s) => s.owner === HUMAN).length;
   const theirSystems = world.systems.filter((s) => s.owner === AI).length;
   lines.push(`星系: 自軍 ${mineSystems} / 敵 ${theirSystems} / 全 ${world.systems.length}`);
+  lines.push(`敵の提督: ${admiralText()}`);
   lines.push("");
   for (const f of world.fleets.filter((x) => x.owner === HUMAN)) {
     const mark = f.id === selected ? "▶ " : "  ";
@@ -226,17 +251,27 @@ function hudText(): string {
   return lines.join("\n");
 }
 
+function admiralText(): string {
+  if (!admiral) return "内蔵AI";
+  const st = admiral.status();
+  if (st.mode === "fallback") return `内蔵AI（${st.reason ?? "ローカルLLMが使えない"}ため。${st.label}）`;
+  return `ローカルLLM（${st.label}${st.inFlight > 0 ? "、考え中" : ""}）`;
+}
+
 function frame(now: number): void {
   const steps = clock.advance(now);
   for (let i = 0; i < steps && !world.result; i++) {
     previous = new Map(world.fleets.map((f) => [f.id, { ...f.position }]));
-    const commands = [...pending, ...builtinAiCommands(world, AI)];
+    const enemy = admiral ? admiral.tick(world, lastEvents) : builtinAiCommands(world, AI);
+    const commands = [...pending, ...enemy];
     pending = [];
     const events = step(world, commands);
+    lastEvents = events;
     for (const e of events) {
       const text = describe(e);
       if (text) addLog(text);
     }
+    for (const note of admiral?.takeNotes() ?? []) addLog(note);
   }
   if (selected !== null && world.fleets[selected]?.destroyed) {
     selected = world.fleets.find((f) => f.owner === HUMAN && !f.destroyed)?.id ?? null;
