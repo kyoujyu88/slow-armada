@@ -4,7 +4,7 @@
 
 仕様は [docs/spec.md](docs/spec.md)（たたき台）にあります。
 
-いまは最初に遊べる範囲を作っている段階です。ブラウザで、人間（自軍）対 内蔵AI の1対1を最後まで遊べます（星系10前後、各2艦隊、通常航行とハイパーレーン、遭遇で自動戦闘、撤退、星系の奪い合い、殲滅で勝敗）。敵の提督をローカルLLMに任せるつなぎ込みは次の段階です。
+いまは最初に遊べる範囲を作っている段階です。ブラウザで、人間（自軍）対 内蔵AI の1対1を最後まで遊べます（星系10前後、各2艦隊、通常航行とハイパーレーン、遭遇で自動戦闘、撤退、星系の奪い合い、殲滅で勝敗）。敵の提督はローカルLLM（Ollama、または llama.cpp の llama-server・LM Studio などの OpenAI 互換サーバー）に任せられます。つながらないときや返事が壊れているときは内蔵AIが続けます。
 
 ## 動かし方
 
@@ -17,15 +17,30 @@ npm test         # テスト
 npm run check    # 型チェック・テスト・ビルドをまとめて
 ```
 
+### 敵の提督をローカルLLMにする
+
+画面の URL に `llm` と `model` を付けます。付けなければ内蔵AIです。
+
+```text
+http://localhost:5173/?llm=ollama&model=qwen3:8b
+http://localhost:5173/?llm=ollama&model=qwen3:8b&think=0     # 考えるモデルに考える手順を使わせない（速く答える）
+http://localhost:5173/?llm=openai&llmUrl=http://localhost:8080&model=local   # llama-server・LM Studio など
+```
+
+- つなぎ先を省くと、Ollama は `http://localhost:11434`、OpenAI 互換は `http://localhost:8080` です。
+- ブラウザから直接つなぐので、つなぎ先がこの画面のアドレスからの通信（CORS）を許している必要があります。Ollama は `localhost` で開いた画面なら最初から許しています。別の場所に置いた画面からつなぐときは、Ollama なら環境変数 `OLLAMA_ORIGINS` に画面のアドレスを足します（itch.io など https の場所に置いた画面から手元の LLM へつなげるかは、ブラウザの決まりしだいで、まだ確かめていません）。
+- 画面の左上に、敵の提督がいまローカルLLMか内蔵AIかが出ます。切り替わったときは右上の記録にも出ます。
+- 待ち時間・切り替えの回数などの数字は仮の値で、`packages/mcp/src/llm-admiral.ts` の `LLM_PLACEHOLDER` にあります。
+
 ## フォルダの分け方
 
 | 場所 | 役割 |
 | --- | --- |
 | `packages/sim` | シミュレーション核。画面にもサーバーにも依存しない素の TypeScript。ブラウザでもサーバー（Node.js や Cloudflare）でも同じものを動かす |
 | `packages/client` | PC向けブラウザの画面（Vite＋three.js）。核を一定の刻みで進め、状態を読んで描くだけ |
-| `packages/mcp` | 提督AI（LLM など）が参加する口。いまは道具「状況を見る」「命令を出す」の中身だけで、MCP サーバーとしての受け答えはまだ |
+| `packages/mcp` | 提督AI（LLM など）が参加する口。道具「状況を見る」「命令を出す」の中身と、ローカルLLMの提督（つながらないときは内蔵AI）。MCP サーバーとしての受け答えはまだ |
 
-依存の向きは `client → sim` と `mcp → sim` だけです。核は画面も MCP も知りません。
+依存の向きは `client → sim`、`client → mcp`、`mcp → sim` だけです。核は画面も MCP も知りません。
 
 ## シミュレーション核の約束
 
