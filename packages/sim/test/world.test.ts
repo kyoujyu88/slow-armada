@@ -46,6 +46,23 @@ describe("宇宙の作成", () => {
     }
   });
 
+  it("2勢力の母星は、いちばん遠く離れた2つの星系で、どちらの勢力がどちらかは種で変わる", () => {
+    let lowerIdToFaction0 = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      const world = createWorld(defaultUniverseConfig(seed));
+      let far = -1;
+      for (const s of world.systems) {
+        for (const t of world.systems) if (t.id > s.id) far = Math.max(far, distSq(s.position, t.position));
+      }
+      const [h0, h1] = world.factions.map((f) => f.home) as [number, number];
+      expect(distSq(world.systems[h0]!.position, world.systems[h1]!.position)).toBe(far);
+      if (h0 < h1) lowerIdToFaction0 += 1;
+    }
+    // 片方の勢力に、いつも同じ側（星系の番号の小さい方）が来ないこと
+    expect(lowerIdToFaction0).toBeGreaterThan(60);
+    expect(lowerIdToFaction0).toBeLessThan(140);
+  });
+
   it("各勢力の艦隊は母星から始まる", () => {
     const world = createWorld(defaultUniverseConfig(3));
     for (const fleet of world.fleets) {
