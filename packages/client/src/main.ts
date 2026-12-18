@@ -1,290 +1,662 @@
+import { drills, type DrillId } from "./drills.js";
 import {
-  PLACEHOLDER,
-  builtinAiCommands,
-  createWorld,
   defaultUniverseConfig,
-  dist,
-  fleetStatus,
-  isVisibleTo,
-  retreatTarget,
-  step,
-  type FactionId,
-  type Fleet,
-  type FleetId,
-  type IssuedCommand,
-  type SimEvent,
-  type Vec2,
-  type WorldState,
+  type Opponent,
+  type Facility,
+  type ResearchField,
+  type TravelMode,
+  type Victory,
 } from "@slow-armada/sim";
-import { LlmAdmiral, createLlmClient, type LlmProvider } from "@slow-armada/mcp";
-import { SimClock } from "./clock.js";
+import { autoKey, decodeSave, maxSaveBytes, type Save } from "./checkpoint.js";
+import { hasSave, markup, type Page } from "./dialogs.js";
+import { findModels, readCommanders, resetProbe, testConnection } from "./model-settings.js";
+import { refresh } from "./panels.js";
 import { Renderer } from "./render.js";
+import { initialSetup, Session } from "./session.js";
+import { btn, el, icon } from "./ui.js";
+import "./style.css";
+import "./tactical.css";
 
-/**
- * 最初に遊べる範囲: 人間（勢力0）対 敵（勢力1）。
- * 敵の提督は、URL に llm と model を付けるとローカルLLM、付けなければ内蔵AI。
- * ローカルLLMにつながらない・返事が壊れているときは、内蔵AIで続ける。
- *   例: ?llm=ollama&model=qwen3:8b
- *       ?llm=openai&llmUrl=http://localhost:8080&model=任意の名前（llama.cpp の llama-server、LM Studio など）
- *       think=0 を付けると、Ollama の考えるモデルに考える手順を使わせない
- */
-const HUMAN: FactionId = 0;
-const AI: FactionId = 1;
-const TICK_MS = 1000 / PLACEHOLDER.ticksPerSecond;
-const SPEEDS = [1, 2, 4];
-const PICK_FLEET = 24;
-const PICK_SYSTEM = 34;
+let game = new Session(initialSetup(new URLSearchParams(location.search)));
+const dialog = el("modal") as HTMLDialogElement;
+const controls = el("controls");
+let replacing: Facility | null = null;
+let incoming: Save | undefined;
+let finished = false;
+let lastAutoTick = 0,
+  played = false;
+let automaticAvailable = true;
+let sound = true;
+let audio: AudioContext | undefined;
+let dirty = true;
+let previousTab = "";
+const settingsKey = "slow-armada.settings";
+try {
+  const settings = JSON.parse(localStorage.getItem(settingsKey) ?? "{}");
+  sound = settings.sound !== false;
+  game.autoPause = settings.autoPause !== false;
+  game.guide = settings.guide !== false;
+} catch {
+  /* Private browsing can disable localStorage. */
+}
 
-const params = new URLSearchParams(location.search);
-const seedParam = Number(params.get("seed"));
-// 仮の種。宇宙作成画面ができたら選べるようにする
-const SEED = Number.isInteger(seedParam) && params.has("seed") ? seedParam : 20261211;
+el("tools").innerHTML = btn("help", "help", "指揮ガイド") + btn("menu", "menu", "作戦メニュー");
+el("map-tools").innerHTML =
+  `<button data-do="drills" class="exercises" title="作戦演習" aria-label="作戦演習">${icon("target", 17)}<span>演習</span></button>` +
+  btn("legend", "layers", "星図の凡例");
+if (hasSave() || hasSave(autoKey)) {
+  el("map-tools").insertAdjacentHTML(
+    "afterbegin",
+    '<button id="resume" data-do="load" title="保存した作戦を選択">続きから</button>',
+  );
+}
+el("zoom").innerHTML =
+  btn("minus", "minus", "縮小") +
+  '<button id="zoom-value" data-do="fit" title="全体を表示">100%</button>' +
+  btn("plus", "plus", "拡大") +
+  btn("fit", "focus", "全体を表示");
+const renderer = new Renderer(game);
 
-const world = createWorld(defaultUniverseConfig(SEED));
-const admiral = makeAdmiral(params);
-
-function makeAdmiral(p: URLSearchParams): LlmAdmiral | null {
-  const provider = p.get("llm");
-  const model = p.get("model");
-  if (provider !== "ollama" && provider !== "openai") return null;
-  if (!model) return null;
-  const think = p.get("think");
-  const client = createLlmClient({
-    provider: provider satisfies LlmProvider,
-    model,
-    ...(p.get("llmUrl") ? { baseUrl: p.get("llmUrl")! } : {}),
-    ...(think === "0" ? { think: false } : think === "1" ? { think: true } : {}),
-    fetch: (url, init) => window.fetch(url, init as RequestInit),
+function cue(type: "order" | "combat" | "capture" | "end" | "jump" | "loss") {
+  if (!sound || !audio || audio.state !== "running") return;
+  const ctx = audio;
+  const notes = {
+    loss: [330, 247, 185, 123],
+    order: [520, 790],
+    combat: [210, 160, 210],
+    capture: [392, 494, 587],
+    end: [330, 494, 659, 988],
+    jump: [200, 400],
+  }[type];
+  notes.forEach((hz, i) => {
+    const osc = ctx.createOscillator(),
+      gain = ctx.createGain(),
+      t = ctx.currentTime + 0.09 * i;
+    osc.type = "sine";
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.035, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.22);
   });
-  return new LlmAdmiral(AI, client);
 }
-const view = document.getElementById("view")!;
-const hud = document.getElementById("hud")!;
-const log = document.getElementById("log")!;
-const banner = document.getElementById("banner")!;
-const renderer = new Renderer(view, world, HUMAN);
-const clock = new SimClock(TICK_MS);
-
-let selected: FleetId | null = world.fleets.find((f) => f.owner === HUMAN)?.id ?? null;
-let pending: IssuedCommand[] = [];
-let previous = new Map<FleetId, Vec2>();
-let lastEvents: SimEvent[] = [];
-const logLines: string[] = [];
-
-// タブが裏にある間は止める（戻ったときに一気に進めない）
-document.addEventListener("visibilitychange", () => clock.setHidden(document.hidden));
-clock.setHidden(document.hidden);
-
-function fleetName(state: WorldState, fleet: Fleet): string {
-  const index = state.fleets.filter((f) => f.owner === fleet.owner && f.id <= fleet.id).length;
-  const faction = fleet.owner === HUMAN ? "自軍" : "敵";
-  return `${faction}第${index}艦隊`;
-}
-
-function systemName(id: number): string {
-  return world.systems[id]?.name ?? "?";
-}
-
-const STATUS_TEXT = {
-  idle: "待機",
-  moving: "移動中",
-  combat: "交戦中",
-  charging: "撤退のため中",
-  hyperspace: "超空間で撤退中",
-  destroyed: "全滅",
-} as const;
-
-const REJECT_TEXT: Record<string, string> = {
-  notInCombat: "撃ち合っていないので撤退できません",
-  darkSpace: "暗黒空間の中では超空間航行が使えません",
-  noRetreatTarget: "撤退先になる自分の星系がありません",
-  alreadyRetreating: "もう撤退を始めています",
-  retreating: "撤退中は命令を変えられません",
-  noRoute: "そこへの道がありません",
-  destroyed: "その艦隊はもうありません",
-};
-
-function addLog(text: string): void {
-  const sec = Math.floor(world.tick / PLACEHOLDER.ticksPerSecond);
-  logLines.unshift(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} ${text}`);
-  logLines.length = Math.min(logLines.length, 8);
-  log.textContent = logLines.join("\n");
-}
-
-/** 自軍から見て伝える出来事だけを、短い文にする。 */
-function describe(e: SimEvent): string | null {
-  const fleet = "fleetId" in e ? world.fleets[e.fleetId] : undefined;
-  const visible = fleet ? fleet.owner === HUMAN || isVisibleTo(world, fleet, HUMAN) || fleet.destroyed : true;
-  switch (e.type) {
-    case "commandRejected":
-      return fleet?.owner === HUMAN ? `命令を受け付けませんでした: ${REJECT_TEXT[e.reason] ?? e.reason}` : null;
-    case "fleetArrived":
-      return fleet?.owner === HUMAN ? `${fleetName(world, fleet)}が${systemName(e.systemId)}に着きました` : null;
-    case "combatStarted":
-      return fleet && visible ? `${fleetName(world, fleet)}が交戦を始めました` : null;
-    case "fleetDestroyed":
-      return fleet ? `${fleetName(world, fleet)}が全滅しました` : null;
-    case "retreatStarted":
-      return fleet && visible ? `${fleetName(world, fleet)}が撤退のためを始めました` : null;
-    case "retreatJumped":
-      return fleet && visible ? `${fleetName(world, fleet)}が超空間へ跳びました` : null;
-    case "retreatCancelled":
-      return fleet?.owner === HUMAN ? `${fleetName(world, fleet)}は撤退先がなくなり、戦い続けます` : null;
-    case "retreatArrived":
-      return fleet?.owner === HUMAN ? `${fleetName(world, fleet)}が${systemName(e.systemId)}へ撤退しました` : null;
-    case "systemCaptured":
-      return e.faction === HUMAN
-        ? `${systemName(e.systemId)}を奪いました`
-        : e.from === HUMAN
-          ? `${systemName(e.systemId)}を奪われました`
-          : `敵が${systemName(e.systemId)}を取りました`;
-    case "factionDefeated":
-      return null;
-    case "matchEnded":
-      return e.winner === HUMAN ? "勝利しました" : e.winner === null ? "引き分けです" : "敗北しました";
+function touchAudio() {
+  if (!sound || !window.AudioContext) return;
+  try {
+    audio ??= new AudioContext();
+    if (audio.state === "suspended") void audio.resume();
+  } catch {
+    /* optional audio */
   }
 }
-
-function issue(command: IssuedCommand["command"]): void {
-  pending.push({ faction: HUMAN, command });
+function invalidate() {
+  dirty = true;
+  renderer.request();
 }
+function connect() {
+  game.onChange = invalidate;
+  game.onCue = cue;
+  invalidate();
+}
+connect();
 
-view.addEventListener("click", (ev) => {
-  if (world.result) return;
-  const p = renderer.screenToWorld(ev.clientX, ev.clientY);
-  let best: FleetId | null = null;
-  let bestD = PICK_FLEET;
-  for (const [id, pos] of renderer.drawnFleets) {
-    if (world.fleets[id]?.owner !== HUMAN) continue;
-    const d = dist(p, pos);
-    if (d < bestD) {
-      best = id;
-      bestD = d;
-    }
+function visibility() {
+  game.clock.setHidden(document.hidden || dialog.open);
+  invalidate();
+}
+function checkpoint() {
+  if (game.drill || !automaticAvailable || !played || !game.world.tick || game.world.result) return;
+  try {
+    game.save(true);
+    lastAutoTick = game.world.tick;
+  } catch {
+    automaticAvailable = false;
+    game.notify("自動保存ができません。ブラウザの保存領域を確認してください", "gold", true);
   }
-  if (best !== null) {
-    selected = best;
-    return;
-  }
-  if (selected === null) return;
-  let target: number | null = null;
-  let targetD = PICK_SYSTEM;
-  for (const s of world.systems) {
-    const d = dist(p, s.position);
-    if (d < targetD) {
-      target = s.id;
-      targetD = d;
-    }
-  }
-  if (target === null) return;
-  issue({ type: "moveFleet", fleetId: selected, target, mode: ev.shiftKey ? "normal" : "lane" });
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) checkpoint();
+  visibility();
 });
-
-window.addEventListener("keydown", (ev) => {
-  if (ev.key === " ") {
-    clock.togglePause();
-    ev.preventDefault();
-    return;
+window.addEventListener("pagehide", checkpoint);
+dialog.addEventListener("close", () => {
+  if (!dialog.open) {
+    resetProbe();
+    dialog.replaceChildren();
+    incoming = undefined;
   }
-  const speedIndex = ["1", "2", "3"].indexOf(ev.key);
-  if (speedIndex >= 0) {
-    clock.speed = SPEEDS[speedIndex]!;
-    return;
-  }
-  if (ev.key === "Tab") {
-    const mine = world.fleets.filter((f) => f.owner === HUMAN && !f.destroyed);
-    if (mine.length > 0) {
-      const i = mine.findIndex((f) => f.id === selected);
-      selected = mine[(i + 1) % mine.length]!.id;
-    }
-    ev.preventDefault();
-    return;
-  }
-  if (ev.key === "n" || ev.key === "N") {
-    const next = Math.floor(Math.random() * 1_000_000);
-    params.set("seed", String(next)); // ローカルLLMの指定はそのまま残す
-    location.search = params.toString();
-    return;
-  }
-  if (selected === null || world.result) return;
-  if (ev.key === "r" || ev.key === "R") issue({ type: "retreat", fleetId: selected });
-  if (ev.key === "h" || ev.key === "H") issue({ type: "hold", fleetId: selected });
+  visibility();
 });
+dialog.addEventListener("click", (e) => {
+  if (e.target === dialog) dialog.close();
+});
+function open(page: Page) {
+  resetProbe();
+  el("tip").hidden = true;
+  if (page !== "import") incoming = undefined;
+  dialog.innerHTML = markup(page, game, sound, replacing ?? undefined, incoming);
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  visibility();
+}
+function error(text: string) {
+  el("error").hidden = false;
+  el("error").textContent = text;
+  el("error").scrollIntoView({ block: "nearest" });
+}
+function switchGame(next: Session) {
+  next.autoPause = game.autoPause;
+  next.guide = game.guide;
+  next.configure(game.commanders);
+  document.getElementById("resume")?.remove();
+  game = next;
+  finished = false;
+  lastAutoTick = next.world.tick;
+  played = false;
+  controls.scrollTop = 0;
+  dialog.close();
+  connect();
+  renderer.reset(game);
+  visibility();
+}
+function toggle() {
+  if (game.world.result) return open("end");
+  game.clock.togglePause();
+  game.toast = null;
+  invalidate();
+}
+function save() {
+  try {
+    game.save();
+    dialog.close();
+    game.notify("作戦をこのブラウザに保存しました", "good");
+  } catch {
+    error("ブラウザの保存領域を使用できません。");
+  }
+}
+function exportGame() {
+  try {
+    const snapshot = game.snapshot();
+    const json = JSON.stringify(snapshot);
+    const blob = new Blob([json], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download =
+      "SlowArmada-" + snapshot.setup.seed + "-" + snapshot.world.tick + "-" + snapshot.savedAt + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    dialog.close();
+    game.notify("作戦ファイルのダウンロードを開始しました", "good");
+  } catch {
+    error("作戦ファイルを作成できませんでした。");
+  }
+}
 
-function hudText(): string {
-  const lines: string[] = [];
-  const sec = Math.floor(world.tick / PLACEHOLDER.ticksPerSecond);
-  const state = clock.userPaused ? "一時停止中" : `${clock.speed}倍`;
-  lines.push(`経過 ${Math.floor(sec / 60)}分${sec % 60}秒（${state}）  種 ${SEED}`);
-  const mineSystems = world.systems.filter((s) => s.owner === HUMAN).length;
-  const theirSystems = world.systems.filter((s) => s.owner === AI).length;
-  lines.push(`星系: 自軍 ${mineSystems} / 敵 ${theirSystems} / 全 ${world.systems.length}`);
-  lines.push(`敵の提督: ${admiralText()}`);
-  lines.push("");
-  for (const f of world.fleets.filter((x) => x.owner === HUMAN)) {
-    const mark = f.id === selected ? "▶ " : "  ";
-    const status = fleetStatus(f);
-    let where = "";
-    if (f.atSystem !== null) where = ` ${systemName(f.atSystem)}`;
-    else if (f.order.kind === "move") where = ` → ${systemName(f.order.target)}`;
-    let extra = "";
-    if (f.retreat?.phase === "charging") {
-      const to = retreatTarget(world, f);
-      extra = `（あと${Math.ceil(f.retreat.remaining / PLACEHOLDER.ticksPerSecond)}秒、${to ? to.name : "撤退先なし"}へ）`;
-    }
-    if (f.atSystem !== null) {
-      const cap = world.systems[f.atSystem]?.capture;
-      if (cap && cap.faction === HUMAN) {
-        extra = `（奪っている ${Math.floor((cap.ticks / PLACEHOLDER.captureTicks) * 100)}%）`;
+async function readGameFile(input: HTMLInputElement) {
+  const file = input.files?.[0];
+  if (!file) return;
+  input.value = "";
+  const active = () => dialog.open && input.isConnected;
+  try {
+    if (file.size >= maxSaveBytes)
+      return error("作戦ファイルが大きすぎます。1 MB未満のファイルを選んでください。");
+    const json = await file.text();
+    if (!active()) return;
+    incoming = decodeSave(json);
+    open("import");
+  } catch {
+    if (active()) error("この作戦ファイルを開けません。Slow Armadaで保存したJSONを選んでください。");
+  }
+}
+
+function switchTab(tab: Session["tab"]) {
+  if (tab === "civil") {
+    if (typeof game.target === "number" && game.world.systems[game.target]?.owner === 0)
+      game.colony = game.target;
+    else if (game.world.systems[game.colony]!.owner !== 0)
+      game.colony = game.world.systems.find((s) => s.owner === 0)?.id ?? game.home;
+  }
+  game.tab = tab;
+  invalidate();
+}
+function act(action: string) {
+  const [key, arg] = action.split("-");
+  const id = Number(arg);
+  if (
+    game.world.result &&
+    !dialog.open &&
+    ![
+      "menu",
+      "help",
+      "score",
+      "log",
+      "legend",
+      "drills",
+      "fit",
+      "focus",
+      "plus",
+      "minus",
+      "new",
+      "end",
+      "retry",
+      "pause",
+    ].includes(action)
+  )
+    return open("end");
+  if (key === "practice" && arg && Object.hasOwn(drills, arg)) {
+    const practice = Session.exercise(arg as DrillId);
+    if (arg === "battle") practice.previousBattle = game.drill?.report ? game.drill : game.previousBattle;
+    switchGame(practice);
+    if (arg === "escape" || arg === "battle") renderer.battle(0);
+    if (arg === "refit") renderer.inspect(practice.home);
+    practice.notify(drills[practice.drill!.id].title + "　左上の演習目標でヒントを確認", "gold");
+    return;
+  }
+  switch (action) {
+    case "probe":
+      void testConnection(error);
+      return;
+    case "models":
+      void findModels(error);
+      return;
+    case "close":
+      dialog.close();
+      return;
+    case "pause":
+      toggle();
+      return;
+    case "ai":
+    case "brief":
+    case "drills":
+    case "new":
+    case "legend":
+    case "log":
+    case "menu":
+    case "end":
+    case "load":
+    case "score":
+    case "help":
+      open(action);
+      return;
+    case "export":
+      exportGame();
+      return;
+    case "import":
+      el("game-file").click();
+      return;
+    case "confirm-import":
+      if (incoming) {
+        switchGame(new Session(incoming.setup, incoming));
+        game.notify("作戦ファイルを読み込みました。再開で時間が進みます", "good");
       }
+      return;
+    case "save":
+      if (hasSave()) open("save");
+      else save();
+      return;
+    case "confirm-save":
+      save();
+      return;
+    case "confirm-load":
+    case "confirm-auto":
+      try {
+        switchGame(Session.load(action === "confirm-auto"));
+        game.notify("作戦を読み込みました。再開で時間が進みます", "good");
+      } catch {
+        error("保存記録を読み込めませんでした。");
+      }
+      return;
+    case "retry":
+      switchGame(new Session(game.setup));
+      return;
+    case "advise": {
+      const tip = game.advice;
+      if (!tip) return;
+      if (!game.clock.userPaused) toggle();
+      if (tip.kind === "expand") {
+        game.select(tip.fleet);
+        game.aim(null);
+        game.aim(tip.system, "lane");
+        game.notify("候補を表示中。航法を選んで予約し、再開で出航します");
+      } else if (tip.kind === "research") {
+        switchTab("tech");
+        game.notify("技術12点で最初の効果を獲得。分野はそのときに確定します");
+      } else {
+        switchTab("civil");
+        game.colony = tip.system;
+        game.notify(
+          tip.kind === "trade"
+            ? "交易港で隣の自領と交易。建てる施設は自分で選べます"
+            : "研究所で10秒ごとに技術4点。研究分野も選べます",
+        );
+      }
+      renderer.fit();
+      controls.scrollTop = 0;
+      break;
     }
-    lines.push(
-      `${mark}${fleetName(world, f)} ${f.ships}隻 ${STATUS_TEXT[status]}${status === "destroyed" ? "" : where}${extra}`,
+    case "suggest": {
+      const tip = game.opening;
+      if (!tip) return;
+      if (tip.action === "start") {
+        switchTab("fleet");
+        toggle();
+        return;
+      }
+      if (tip.action === "build") {
+        game.build("industry");
+        return;
+      }
+      if (tip.action === "reserve") {
+        game.dispatch(true);
+        return;
+      }
+      if (tip.fleet === null) {
+        switchTab("civil");
+        game.colony = tip.system;
+        game.notify("採掘基地で資金を増やすか、研究所で技術を進めましょう");
+      } else {
+        game.select(tip.fleet);
+        game.aim(tip.system, "lane");
+        game.notify(
+          game.planning
+            ? "「出航予約」で時間を止めたまま2艦隊を準備できます"
+            : "経路を確認して出航。到着後15秒の駐留で占領できます",
+        );
+      }
+      renderer.fit();
+      controls.scrollTop = 0;
+      break;
+    }
+    case "guide":
+    case "hideguide":
+    case "sound":
+    case "autopause":
+      if (action === "sound") {
+        sound = !sound;
+        touchAudio();
+        cue("order");
+      } else if (action === "autopause") game.autoPause = !game.autoPause;
+      else game.guide = !game.guide;
+      try {
+        localStorage.setItem(
+          settingsKey,
+          JSON.stringify({ sound, autoPause: game.autoPause, guide: game.guide }),
+        );
+      } catch {
+        /* session only */
+      }
+      if (action === "hideguide") {
+        invalidate();
+        return;
+      }
+      open("menu");
+      return;
+    case "cancel-research":
+      game.research = null;
+      break;
+    case "tech":
+    case "civil":
+    case "fleet":
+      switchTab(action);
+      return;
+    case "auto": {
+      const f = game.fleet;
+      game.delegate(f.id, !game.delegated.has(f.id));
+      game.notify(
+        game.delegated.has(f.id)
+          ? (game.assistant ? "ローカルLLM" : "内蔵AI") + "に委任。手動命令で解除"
+          : "手動指揮に戻しました",
+      );
+      break;
+    }
+    case "governor":
+      game.delegateCivil(!game.governor);
+      game.notify(
+        game.governor
+          ? (game.administrator ? "ローカルLLM" : "内蔵AI") + "に建設と研究を委任しました"
+          : "内政委任を解除しました",
+      );
+      break;
+    case "cancel-build":
+      game.builds = game.builds.filter((b) => b.systemId !== game.colony);
+      break;
+    case "confirm-build":
+      if (replacing) game.build(replacing);
+      dialog.close();
+      break;
+    case "unwatch":
+      renderer.unwatch();
+      break;
+    case "battle":
+      if (game.fleet.inCombat) renderer.battle(game.selected);
+      break;
+    case "survey": {
+      const sid =
+        game.tab === "civil"
+          ? game.colony
+          : typeof game.target === "number"
+            ? game.target
+            : game.fleet.atSystem;
+      if (sid !== null) renderer.inspect(sid);
+      else game.notify("拡大したい星系を選んでください");
+      break;
+    }
+    case "plus":
+      renderer.magnify(1.25);
+      break;
+    case "minus":
+      renderer.magnify(0.8);
+      break;
+    case "focus":
+      renderer.focus(game.selected);
+      break;
+    case "fit":
+      renderer.fit();
+      break;
+    case "hold":
+    case "retreat":
+      if (action === "retreat" && game.activeOrder?.type === "retreat") return;
+      game.issue({ type: action, fleetId: game.selected });
+      break;
+    case "pin":
+      game.pin();
+      break;
+    case "undo":
+      game.undoPoint();
+      break;
+    case "deselect":
+      game.aim(null);
+      break;
+    case "reserve":
+      game.dispatch(true);
+      break;
+    case "dispatch":
+      game.dispatch();
+      break;
+    case "cancel-tactic":
+      game.cancel("tactic");
+      break;
+    case "cancel-retreat":
+      game.cancel("retreat");
+      break;
+    case "cancel":
+      game.cancel();
+      break;
+    default:
+      if (key === "repair") {
+        game.aim(null);
+        game.aim(id);
+        if (!game.preview().route) game.setMode("normal");
+        renderer.fit();
+      }
+      if (key === "develop") {
+        switchTab("civil");
+        game.colony = id;
+      }
+      if (key === "inspect") renderer.inspect(id);
+      if (key === "mode") game.setMode(arg as TravelMode);
+      if (key === "speed") game.clock.speed = id;
+      if (key === "fleet") game.select(id);
+      if (key === "danger") {
+        game.tab = "fleet";
+        game.aim(id);
+      }
+      if (key === "colony") game.colony = id;
+      if (key === "tactic")
+        game.issue({ type: "tactic", fleetId: game.selected, tactic: arg === "salvo" ? "salvo" : "shield" });
+      if (key === "research") game.chooseResearch(arg as ResearchField);
+      if (key === "build") {
+        if (game.campaign.colonies[game.colony]!.facility) {
+          replacing = arg as Facility;
+          open("replace");
+        } else game.build(arg as Facility);
+      }
+  }
+  invalidate();
+}
+document.addEventListener("click", (e) => {
+  touchAudio();
+  const b = (e.target as Element).closest<HTMLButtonElement>("button[data-do]");
+  if (!b || b.disabled) return;
+  if (e.detail > 0) b.blur();
+  act(b.dataset.do!);
+});
+dialog.addEventListener("input", (event) => {
+  const input = event.target;
+  if (
+    input instanceof HTMLElement &&
+    input.closest("#commanders") &&
+    input.matches('[name="provider"],[name="model"],#model-list,[name="base"],[name="think"]')
+  )
+    resetProbe();
+});
+dialog.addEventListener("change", (event) => {
+  if (event.target instanceof HTMLInputElement && event.target.id === "game-file") {
+    void readGameFile(event.target);
+    return;
+  }
+  const aiForm = document.querySelector<HTMLFormElement>("#commanders");
+  if (aiForm) {
+    const input = event.target as HTMLInputElement;
+    if (input.id === "model-list" && input.value)
+      aiForm.querySelector<HTMLInputElement>('[name="model"]')!.value = input.value;
+    if (input.name === "provider" || input.name === "base") el("model-row").hidden = true;
+    const openai = new FormData(aiForm).get("provider") === "openai";
+    aiForm.querySelector<HTMLInputElement>('[name="base"]')!.placeholder = openai
+      ? "http://localhost:8080"
+      : "http://localhost:11434";
+    el("think-row").hidden = openai;
+    return;
+  }
+  const form = document.querySelector<HTMLFormElement>("#setup");
+  if (!form) return;
+  const data = new FormData(form);
+  el("seed-row").hidden = data.get("chart") === "frontier";
+  form.querySelector<HTMLInputElement>('[name="seed"]')!.disabled = data.get("chart") === "frontier";
+  const scoring = data.get("victory") === "score";
+  el("goal-row").hidden = !scoring;
+  const enemy = form.querySelector<HTMLSelectElement>('[name="opponent"]')!;
+  if (!scoring && enemy.value === "trade") enemy.value = "balanced";
+  enemy.querySelector<HTMLOptionElement>('[value="trade"]')!.disabled = !scoring;
+});
+dialog.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const data = new FormData(e.target as HTMLFormElement);
+  if ((e.target as HTMLFormElement).id === "commanders") {
+    const config = readCommanders(data, error);
+    if (!config) return;
+    game.configure(config);
+    dialog.close();
+    game.notify("提督の設定を反映しました", "good");
+    return;
+  }
+  const preset = data.get("chart") === "frontier";
+  try {
+    switchGame(
+      new Session({
+        ...defaultUniverseConfig(preset ? 20261211 : Number(data.get("seed"))),
+        map: preset ? "frontier" : "random",
+        systemCount: preset ? 10 : Number(data.get("chart")),
+        hazards: data.has("hazards"),
+        opponent: data.get("opponent") as Opponent,
+        victory: data.get("victory") as Victory,
+        goal: Number(data.get("goal")),
+        speed: Number(data.get("speed")),
+      }),
     );
+  } catch {
+    error("宇宙を作成できません。シードを変更してください。");
   }
-  const danger = world.systems.filter((s) => s.owner === HUMAN && s.capture && s.capture.faction !== HUMAN);
-  if (danger.length > 0) {
-    lines.push("");
-    lines.push(`奪われかけている星系: ${danger.map((s) => s.name).join("、")}`);
+});
+document.addEventListener("keydown", (e) => {
+  if (dialog.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+  if ((e.key === " " || e.key === "Enter") && document.activeElement instanceof HTMLButtonElement) return;
+  const key = e.key.toLowerCase();
+  const command: Record<string, string> = {
+    " ": "pause",
+    "0": "speed-0.1",
+    "1": "speed-1",
+    "2": "speed-2",
+    "3": "speed-4",
+    "4": "speed-8",
+    n: "new",
+    h: "hold",
+    r: "retreat",
+    "?": "help",
+    escape: "deselect",
+    b: "battle",
+    z: "survey",
+    f: "fit",
+    enter: "dispatch",
+  };
+  if (key === "q" || key === "e") {
+    if (game.world.result) return;
+    e.preventDefault();
+    const alive = game.mine.filter((f) => !f.destroyed);
+    const i = alive.indexOf(game.fleet);
+    if (alive.length) game.select(alive[(i + (key === "q" ? -1 : 1) + alive.length) % alive.length]!.id);
+    return;
   }
-  if (clock.lostMs > 0) lines.push(`（処理が追いつかず、${Math.round(clock.lostMs / 1000)}秒分進めていません）`);
-  return lines.join("\n");
-}
-
-function admiralText(): string {
-  if (!admiral) return "内蔵AI";
-  const st = admiral.status();
-  if (st.mode === "fallback") return `内蔵AI（${st.reason ?? "ローカルLLMが使えない"}ため。${st.label}）`;
-  return `ローカルLLM（${st.label}${st.inFlight > 0 ? "、考え中" : ""}）`;
-}
-
-function frame(now: number): void {
-  const steps = clock.advance(now);
-  for (let i = 0; i < steps && !world.result; i++) {
-    previous = new Map(world.fleets.map((f) => [f.id, { ...f.position }]));
-    const enemy = admiral ? admiral.tick(world, lastEvents) : builtinAiCommands(world, AI);
-    const commands = [...pending, ...enemy];
-    pending = [];
-    const events = step(world, commands);
-    lastEvents = events;
-    for (const e of events) {
-      const text = describe(e);
-      if (text) addLog(text);
+  const action = command[key];
+  if (action) {
+    e.preventDefault();
+    touchAudio();
+    if (key === "enter") {
+      if (game.tab !== "fleet") return;
+      const primary = el("actions").querySelector<HTMLButtonElement>("button.primary");
+      if (primary && !primary.disabled) primary.click();
+      return;
     }
-    for (const note of admiral?.takeNotes() ?? []) addLog(note);
+    act(action);
   }
-  if (selected !== null && world.fleets[selected]?.destroyed) {
-    selected = world.fleets.find((f) => f.owner === HUMAN && !f.destroyed)?.id ?? null;
-  }
-
-  renderer.draw(world, previous, clock.alpha, selected, now);
-  hud.textContent = hudText();
-  if (world.result) {
-    const w = world.result.winner;
-    banner.textContent = `${w === HUMAN ? "勝利" : w === null ? "引き分け" : "敗北"}　N キーで新しい宇宙`;
-    banner.hidden = false;
+});
+function frame(now: number) {
+  if (!dialog.open && !document.hidden) {
+    const exercising = game.drill?.status === "active";
+    const changed = game.advance(now);
+    if (changed) {
+      if (!played) document.getElementById("resume")?.remove();
+      played = true;
+      if (game.world.tick - lastAutoTick >= 300 || game.clock.userPaused) checkpoint();
+    }
+    if (changed || dirty) {
+      el("map-tools").querySelector<HTMLButtonElement>(".exercises")!.hidden = !game.planning;
+      refresh(game);
+      if (game.tab !== previousTab) {
+        controls.scrollTop = 0;
+        previousTab = game.tab;
+      }
+      dirty = false;
+    }
+    if (now > game.toastUntil) el("toast").hidden = true;
+    renderer.draw(now);
+    if (game.world.result && !finished) {
+      finished = true;
+      open("end");
+    } else if (exercising && game.drill?.status !== "active") open("brief");
   }
   requestAnimationFrame(frame);
 }
-
 requestAnimationFrame(frame);

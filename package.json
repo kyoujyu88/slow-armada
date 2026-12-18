@@ -11,7 +11,7 @@
   },
   "scripts": {
     "dev": "npm run dev -w @slow-armada/client",
-    "build": "npm run build -w @slow-armada/client",
+    "build": "npm run build -w @slow-armada/client && node scripts/portable.mjs",
     "typecheck": "tsc -p packages/sim && tsc -p packages/sim/test && tsc -p packages/mcp && tsc -p packages/mcp/test && tsc -p packages/client && tsc -p packages/client/test",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test && npm run build"

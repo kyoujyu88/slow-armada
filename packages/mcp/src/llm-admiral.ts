@@ -52,7 +52,7 @@ export const DEFAULT_SYSTEM_PROMPT = [
   "決まり: 相手の艦隊をすべて沈めた方が勝ち。撃ち合いは隻数の多い方が有利。",
   "敵艦隊のいない星系にしばらくとどまると、その星系を奪える。",
   "撤退は、ためている間は撃てずに撃たれ続けるが、成功すれば艦隊は生き残る。",
-  "ハイパーレーンは速く、通常航行は遅い。",
+  "ハイパーレーンは速く、通常航行は遅い。敵星系は原則、超空間航行で侵入する。",
   "答えは指定の JSON だけにする。listId と fleetId は示されたとおりに書き、option には選んだ命令の番号を書く。",
 ].join("\n");
 
@@ -117,6 +117,7 @@ export class LlmAdmiral {
     readonly faction: FactionId,
     private readonly client: LlmClient,
     options: LlmAdmiralOptions = {},
+    private readonly assigned?: ReadonlySet<FleetId>,
   ) {
     this.port = new AdmiralPort(faction);
     this.opts = { ...LLM_PLACEHOLDER, systemPrompt: DEFAULT_SYSTEM_PROMPT, ...stripUndefined(options) };
@@ -144,7 +145,9 @@ export class LlmAdmiral {
    */
   tick(state: WorldState, events: readonly SimEvent[] = []): IssuedCommand[] {
     if (state.result) return [];
-    const mine = state.fleets.filter((f) => f.owner === this.faction && !f.destroyed);
+    const mine = state.fleets.filter(
+      (f) => f.owner === this.faction && !f.destroyed && (!this.assigned || this.assigned.has(f.id)),
+    );
     for (const f of mine) {
       if (!this.memo.has(f.id)) {
         this.memo.set(f.id, { want: true, priority: 1, lastAsk: -Infinity, pending: false, builtin: false });
@@ -162,6 +165,7 @@ export class LlmAdmiral {
 
     const llmFleets = new Set(out.map((c) => c.command.fleetId));
     const builtin = builtinAiCommands(state, this.faction).filter((c) => {
+      if (this.assigned && !this.assigned.has(c.command.fleetId)) return false;
       if (llmFleets.has(c.command.fleetId)) return false;
       if (this.mode === "fallback") return true;
       return this.memo.get(c.command.fleetId)?.builtin === true;
@@ -186,6 +190,8 @@ export class LlmAdmiral {
         case "combatStarted":
           if (own(e.fleetId)) this.want(e.fleetId, 0);
           break;
+        case "gateReached":
+        case "pointReached":
         case "fleetArrived":
         case "retreatArrived":
         case "retreatCancelled":
@@ -243,7 +249,9 @@ export class LlmAdmiral {
   private probe(state: WorldState): void {
     if (this.inFlight > 0) return;
     this.fallbackSince = state.tick;
-    const fleets = state.fleets.filter((f) => f.owner === this.faction && !f.destroyed);
+    const fleets = state.fleets.filter(
+      (f) => f.owner === this.faction && !f.destroyed && (!this.assigned || this.assigned.has(f.id)),
+    );
     for (const f of fleets) {
       const o = this.port.observe(state, f.id);
       if (!o || o.options.length === 0) continue;
@@ -339,7 +347,7 @@ export class LlmAdmiral {
       this.mode = "fallback";
       this.fallbackSince = state.tick;
       this.reason = cannotConnect ? "ローカルLLMにつながらない" : "ローカルLLMの返事がうまくいかない";
-      this.notes.push(`${this.reason}ため、敵の提督を内蔵AIに切り替えました（${message}）`);
+      this.notes.push(`${this.reason}ため、提督を内蔵AIに切り替えました（${message}）`);
     }
   }
 
@@ -351,12 +359,29 @@ export class LlmAdmiral {
       m.builtin = true;
       m.want = true;
     }
-    this.notes.push("ローカルLLMの返事が戻ったので、敵の提督をローカルLLMに戻しました");
+    this.notes.push("ローカルLLMの返事が戻ったので、提督をローカルLLMに戻しました");
   }
 }
 
 /** 「命令を出す」の返事の形を、この一覧の番号だけに縛ったスキーマ。小さいモデルでも外れにくい。 */
-export function replySchema(o: Observation): object {
+/** 対局前の接続確認。実際の星図や命令は渡さず、提督と同じ応答形式まで検証する。 */
+export async function prepareModel(client: LlmClient) {
+  const test = { listId: "check", fleet: { id: 0 }, options: [{ number: 1 }] };
+  const response = await client.complete({
+    system: "接続試験です。指定したJSONだけを返してください。",
+    user: "一覧 check、艦隊 0、命令 1。listId は check、fleetId は 0、option は 1 と答えてください。",
+    schema: replySchema(test),
+    timeoutMs: 120_000,
+  });
+  const reply = parseReply(response);
+  if (reply?.listId !== test.listId || reply.fleetId !== test.fleet.id || reply.option !== 1)
+    throw new LlmError("badReply", "提督の命令形式に一致しません");
+}
+export function replySchema(o: {
+  listId: string;
+  fleet: { id: number };
+  options: readonly { number: number }[];
+}): object {
   return {
     type: "object",
     properties: {

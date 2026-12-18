@@ -1,0 +1,775 @@
+/* Local orbit scale */
+#orbits {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.stellar {
+  display: inline-block;
+  flex: none;
+  width: var(--diameter, 19px);
+  height: var(--diameter, 19px);
+  position: relative;
+  border-radius: 50%;
+  background-image: var(
+    --photosphere,
+    radial-gradient(circle at 40% 39%, #fffde3 6%, var(--sun) 71%, white 98%)
+  );
+  background-size: 100% 100%;
+  box-shadow:
+    inset 0 0 1px white,
+    0 0 9px color-mix(in srgb, var(--sun) 60%, transparent);
+  pointer-events: none;
+}
+.system .stellar::before,
+.system .stellar::after {
+  content: "";
+  position: absolute;
+  inset: -52%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    transparent 46%,
+    color-mix(in srgb, var(--sun) 44%, transparent) 49%,
+    transparent
+  );
+}
+.system .stellar::after {
+  background: repeating-conic-gradient(
+    from 45deg,
+    var(--sun) 0deg,
+    transparent 1deg 3deg,
+    var(--sun) 5deg,
+    transparent 6deg 10deg
+  );
+  mask: radial-gradient(closest-side, transparent 44%, #0008 49%, #0003 53%, transparent 68%);
+}
+.close-chart .system .stellar {
+  box-shadow:
+    inset 0 0 4px #fff3c9,
+    0 0 48px color-mix(in srgb, var(--sun) 45%, transparent);
+}
+.system:hover .stellar {
+  filter: brightness(1.12);
+}
+#chart .system.obscured {
+  opacity: 0.27;
+  pointer-events: none;
+}
+#chart .system.obscured .star-name,
+#chart .system.obscured .orbit,
+#chart .system.obscured .brackets {
+  visibility: hidden;
+}
+#chart .satellite,
+#chart .vessel-hit {
+  --hit: var(--diameter);
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-height: 0;
+  margin: calc(var(--hit) / -2) 0 0 calc(var(--hit) / -2);
+  width: var(--hit);
+  height: var(--hit);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+}
+#chart .satellite {
+  color: var(--light);
+}
+.habitable,
+.livable {
+  --light: #78ebd9;
+}
+.resource,
+.ores {
+  --light: #ffcd87;
+}
+.satellite .globe {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--light) 48%, transparent);
+}
+.satellite span {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: #051224b8;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+.satellite.labeled span,
+.satellite:hover span {
+  display: block;
+}
+.satellite:hover .globe {
+  outline: 1px solid var(--light);
+  outline-offset: 3px;
+}
+#tip {
+  white-space: pre-line;
+  line-height: 1.65;
+}
+#detail-view {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 1;
+  position: absolute;
+  right: 24px;
+  top: 70px;
+  color: #f7fcff;
+  font-weight: 600;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+#detail-view button {
+  pointer-events: auto;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+  gap: 5px;
+  background: #0b1c2be8;
+  color: var(--aqua);
+  border-color: #336777;
+  order: 1;
+}
+#detail-view button:hover {
+  background: #143444;
+}
+#detail-view small {
+  font-weight: 500;
+  color: #b5cce0;
+}
+
+/* Individual hull labels are anchored to the actual moving vessels. */
+#chart .vessel-hit {
+  --hit: var(--size);
+  color: var(--team);
+  pointer-events: auto;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--team) 9%, transparent), transparent 68%);
+}
+#chart .vessel-hit:hover,
+#chart .vessel-hit:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+  box-shadow: 0 0 9px color-mix(in srgb, var(--team) 45%, transparent);
+}
+.vessel-hit span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  position: absolute;
+  top: calc(50% + var(--size) * 0.36);
+  padding: 0 4px;
+  pointer-events: none;
+  border-radius: 3px;
+  background: #040b17ad;
+  font: 500 11px/14px var(--num);
+}
+.vessel-hit em {
+  display: none;
+  font-style: normal;
+}
+.vessel-hit.multiple em {
+  display: inline;
+}
+.vessel-hit.flagship b {
+  color: var(--gold);
+}
+.vessel-hit i {
+  width: clamp(16px, calc(var(--size) * 0.57), 54px);
+  height: 3px;
+  background: linear-gradient(90deg, var(--team) var(--hp), #354054 var(--hp));
+}
+.vessel-hit.selected i {
+  box-shadow: 0 0 5px #5bfaff55;
+}
+.vessel-hit.critical i {
+  --team: #ffbf5a;
+}
+.vessel-hit.small b {
+  display: none;
+}
+.vessel-hit.small span {
+  padding: 2px 1px;
+}
+/* Survey and facility yields */
+.destination:has(+ .survey) {
+  border-bottom: none;
+  border-radius: 5px 5px 0 0;
+  margin-bottom: 0;
+}
+.destination .stellar {
+  --diameter: 18px;
+  margin: 0 3px;
+}
+.colonies .stellar {
+  --diameter: 12px;
+  margin-right: 2px;
+}
+button.survey {
+  display: block;
+  width: 100%;
+  min-height: 31px;
+  text-align: left;
+  padding: 4px 10px 6px;
+  margin: 0 0 9px;
+  background: #081320;
+  border-radius: 0 0 5px 5px;
+  border-color: #24394c;
+  border-top: none;
+  white-space: nowrap;
+}
+.survey span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.survey .census {
+  gap: 13px;
+  font-size: 12px;
+}
+.census b {
+  font: 600 15px var(--num);
+}
+.census .livable,
+.census .ores {
+  color: var(--light);
+}
+.zoom-to {
+  margin-left: auto;
+  color: #c0d5e9;
+}
+.survey .system-strip {
+  gap: 8px;
+  padding: 5px 0 11px;
+}
+.system-strip .stellar {
+  --diameter: 23px;
+  margin-right: 4px;
+}
+.system-strip .globe {
+  --diameter: 18px;
+}
+.system-strip small {
+  margin-left: auto;
+}
+.per-route,
+.suggested em.per-route {
+  margin-left: 7px;
+  font-size: 11px;
+  color: #92dfd7;
+  font-style: normal;
+  letter-spacing: 0;
+}
+.track.hulls i {
+  height: 6px;
+}
+.track.hulls i.lost {
+  background: repeating-linear-gradient(-52deg, #304257 0 2px, #132135 2px 5px);
+}
+.hulls i.critical {
+  --team: #ffb355;
+}
+.opponent .hulls {
+  --team: var(--red);
+}
+button.zoom-battle,
+button.seek-dock {
+  color: var(--aqua);
+  font-weight: 600;
+  font-size: 13px;
+  width: 100%;
+  padding: 0 10px;
+  background: #0f2a38;
+  border-color: #275568;
+}
+button.zoom-battle {
+  width: auto;
+  min-height: 28px;
+  gap: 5px;
+  padding: 0 7px;
+  font-size: 12px;
+}
+.inspecting-choice .zoom-to span:first-of-type,
+body:not(.inspecting-choice) .zoom-to span:last-of-type {
+  display: none;
+}
+button.seek-dock {
+  margin-top: 8px;
+  justify-content: space-between;
+}
+.zoom-battle kbd {
+  border: 1px solid #496876;
+  color: #bed6dc;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font: 500 11px var(--num);
+}
+.battle-tracking .zoom-battle span:first-of-type,
+body:not(.battle-tracking) .zoom-battle span:last-of-type {
+  display: none;
+}
+.service {
+  display: grid;
+  gap: 4px;
+  --team: var(--aqua);
+  background: #102939;
+  margin: 7px 0;
+  padding: 8px 10px;
+  border-radius: 5px;
+  box-shadow: inset 2px 0 var(--aqua);
+}
+.service .row {
+  gap: 5px;
+}
+.service .row b {
+  font: 600 12px var(--jp);
+  color: var(--aqua);
+}
+.service .row small {
+  color: #c3d6e2;
+  font-size: 12px;
+}
+.service .track {
+  margin: 2px 0;
+}
+.service .replacement {
+  --team: var(--gold);
+}
+.service .replacement i {
+  height: 3px;
+}
+@media (max-height: 930px) {
+  #controls:has(.survey, .zoom-battle, .service, .seek-dock) .portrait {
+    height: clamp(74px, 13vh, 125px);
+  }
+  #controls:has(.zoom-battle, .service, .seek-dock) .condition {
+    padding-bottom: 10px;
+  }
+  #controls:has(.service) .section-title {
+    margin: 9px 0;
+  }
+  #controls .facilities {
+    gap: 6px;
+  }
+  #controls .facilities button.mode {
+    min-height: 48px;
+    padding-block: 6px;
+  }
+  .colonies {
+    margin-bottom: 10px;
+  }
+}
+@media (max-width: 1030px) {
+  #detail-view {
+    right: 14px;
+    top: 57px;
+    font-size: 13px;
+  }
+  #detail-view small {
+    display: none;
+  }
+}
+@media (max-height: 785px) {
+  #controls:has(.survey, .zoom-battle, .service, .seek-dock) .portrait {
+    height: 75px;
+  }
+  #controls:has(.zoom-battle, .service, .seek-dock) .section-title {
+    margin: 7px 0;
+  }
+  #controls .facilities button.mode {
+    min-height: 41px;
+    padding-block: 4px;
+  }
+  #controls .facilities {
+    gap: 4px;
+  }
+  button.zoom-battle,
+  button.seek-dock {
+    min-height: 29px;
+  }
+  .survey .system-strip {
+    padding: 1px 0 6px;
+  }
+}
+@media (max-width: 760px), (max-height: 530px) {
+  #detail-view {
+    top: auto;
+    bottom: 55px;
+    right: 9px;
+    gap: 6px;
+  }
+  #detail-view span {
+    display: none;
+  }
+  #controls:has(.survey, .zoom-battle, .service, .seek-dock) .portrait {
+    height: auto;
+  }
+  .survey .census {
+    gap: 9px;
+  }
+  .vessel-hit span {
+    font-size: 10px;
+    line-height: 11px;
+  }
+  #view:has(#toast:not([hidden])) #detail-view {
+    display: none;
+  }
+  #controls .facilities button.mode {
+    min-height: 42px;
+  }
+  .satellite span {
+    font-size: 10px;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 680px) {
+  #controls:has(.zoom-battle) .condition {
+    padding-bottom: 6px;
+  }
+  #controls:has(.zoom-battle) .tactics {
+    margin-top: 5px;
+  }
+  #controls:has(.zoom-battle) .tactics button {
+    display: grid;
+    grid-template-columns: 27px auto;
+    gap: 0 5px;
+    padding: 2px;
+    font-size: 12px;
+    text-align: left;
+  }
+  #controls:has(.zoom-battle) .tactics svg {
+    grid-row: 1 / 3;
+    width: 21px;
+  }
+  #controls:has(.zoom-battle) .hint {
+    margin-top: 3px;
+    line-height: 1.4;
+  }
+  #controls .opponent {
+    padding: 5px 8px;
+  }
+  .opponent small {
+    margin-top: 2px;
+    font-size: 11px;
+  }
+  .opponent .track {
+    margin-top: 2px;
+  }
+  .zoom-battle kbd {
+    display: none;
+  }
+  #controls .breakdown {
+    padding: 3px 0;
+  }
+  #controls .breakdown div {
+    font-size: 11px;
+  }
+  #controls .breakdown b {
+    display: inline;
+    font-size: 13px;
+    margin-left: 6px;
+  }
+  #controls .colonies {
+    margin-bottom: 6px;
+  }
+  #controls .colonies button {
+    min-height: 26px;
+  }
+  #controls .colonies:has(button:only-child[aria-pressed="true"]),
+  #controls .section-title:has(+ .colonies button:only-child[aria-pressed="true"]) {
+    display: none;
+  }
+  #controls .survey.detailed {
+    display: flex;
+    gap: 6px;
+    padding: 3px 6px;
+    margin-bottom: 5px;
+  }
+  #controls .system-strip {
+    padding: 0;
+    gap: 3px;
+  }
+  #controls .system-strip small,
+  #controls .system-strip .stellar {
+    display: none;
+  }
+  #controls .system-strip .globe {
+    --diameter: 15px;
+  }
+  #controls .detailed .census {
+    flex: 1;
+  }
+  #controls .detailed .census svg {
+    display: none;
+  }
+  #controls .facilities {
+    gap: 4px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #controls .facilities button.mode {
+    grid-template-columns: 1fr auto;
+    gap: 3px;
+    padding: 4px 7px;
+    min-height: 48px;
+  }
+  #controls .facilities button.mode strong {
+    font-size: 12px;
+  }
+  #controls .facilities button.mode small {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  #controls .facilities button.mode b {
+    font-size: 13px;
+  }
+  #controls .facilities button.mode > svg {
+    display: none;
+  }
+  #controls .facilities .suggested em,
+  #controls .facilities .per-route {
+    font-size: 10px;
+    margin-left: 3px;
+  }
+  #controls .service {
+    padding: 4px 7px;
+    margin: 4px 0;
+  }
+  #controls .service .row small {
+    font-size: 11px;
+  }
+}
+@media (max-width: 400px) {
+  #controls .system-strip .globe {
+    --diameter: 12px;
+  }
+}
+@media (min-width: 761px) and (min-height: 786px) {
+  #controls:has(.service) .breakdown {
+    padding: 6px 0;
+  }
+  #controls:has(.service) .breakdown b {
+    display: inline;
+    font-size: 15px;
+    margin-left: 8px;
+  }
+  #controls:has(.service) .colonies:has(button:only-child[aria-pressed="true"]),
+  #controls:has(.service) .section-title:has(+ .colonies button:only-child[aria-pressed="true"]) {
+    display: none;
+  }
+  #controls:has(.service) .destination {
+    margin-top: 9px;
+  }
+  #controls .service {
+    padding: 5px 8px;
+  }
+}
+
+.yield-summary {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 7px);
+  color: #cadceb;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 7px;
+  background: #040b17aa;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+#watch {
+  position: absolute;
+  bottom: 75px;
+  right: 24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  font-weight: 600;
+  font-size: 13px;
+  background: #060f1eef;
+  border: 1px solid #4c687e;
+  border-radius: 6px;
+}
+#watch b {
+  font: 600 14px var(--num);
+  color: white;
+}
+#watch button {
+  min-height: 24px;
+  padding: 0 4px;
+  background: none;
+  border: none;
+}
+#chart .vessel-hit.watched,
+#chart .vessel-hit.targeted {
+  outline: 1px solid var(--gold);
+  background: none;
+  box-shadow: 0 0 9px #ffba4233;
+}
+#chart .vessel-hit.targeted {
+  outline-style: dashed;
+}
+#chart .vessel-hit.watched span,
+#chart .vessel-hit.targeted span {
+  background: #0e1521;
+}
+@media (max-width: 1030px) {
+  #watch {
+    right: 12px;
+    bottom: 58px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 760px), (max-height: 530px) {
+  .yield-summary {
+    display: none;
+  }
+  #watch {
+    right: 50%;
+    bottom: 45px;
+    transform: translateX(50%);
+    white-space: nowrap;
+    font-size: 11px;
+    gap: 6px;
+  }
+  #view:has(#watch:not([hidden])) :is(#detail-view, #toast) {
+    display: none;
+  }
+}
+/* Keep tactical choices visible even with two enemy fleets and active timers. */
+.section-title:has(.zoom-battle) {
+  white-space: nowrap;
+  gap: 4px;
+}
+@media (max-width: 1390px) {
+  .section-title:has(.zoom-battle) h2 {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .zoom-battle kbd {
+    display: none;
+  }
+  button.zoom-battle {
+    padding-inline: 5px;
+    gap: 4px;
+  }
+}
+@media (max-height: 830px) {
+  #controls:has(.opponent + .opponent) .tactics {
+    margin-top: 7px;
+  }
+  #controls:has(.opponent + .opponent) .tactics button {
+    display: grid;
+    grid-template-columns: 26px auto;
+    text-align: left;
+    padding: 6px;
+    gap: 0 6px;
+    font-size: 13px;
+  }
+  #controls:has(.opponent + .opponent) .tactics svg {
+    grid-row: 1 / 3;
+  }
+  #controls:has(.opponent + .opponent) .engagement {
+    gap: 5px;
+  }
+  #controls:has(.opponent + .opponent) .opponent {
+    padding: 6px 8px;
+  }
+  #controls:has(.opponent + .opponent) .hint {
+    margin-top: 6px;
+  }
+}
+@media (max-width: 360px) {
+  .section-title:has(.zoom-battle) h2 svg,
+  button.zoom-battle svg {
+    display: none;
+  }
+}
+
+/* Keep the four fleets and the most recent attempt together on the drill result. */
+.debrief {
+  padding: 13px 16px 5px;
+  background: #061323ba;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  margin-bottom: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.debrief .attempt {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--aqua);
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.debrief .attempt.prior {
+  color: #b4c9db;
+  font-size: 13px;
+}
+.debrief .attempt b {
+  white-space: nowrap;
+}
+.debrief .attempt span,
+.debrief .attempt strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.debrief table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.debrief td,
+.debrief th {
+  padding: 7px 3px;
+  text-align: left;
+}
+.debrief thead th {
+  font-size: 12px;
+  color: #9db3cb;
+  font-weight: 500;
+}
+.debrief tbody tr {
+  border-top: 1px solid #293c4d;
+}
+.debrief td:last-child,
+.debrief th:last-child {
+  text-align: right;
+  width: 32%;
+}
+.debrief .track {
+  margin-top: 3px;
+}
+.debrief .track.hulls i {
+  height: 4px;
+}
+@media (max-width: 520px) {
+  .debrief {
+    padding: 10px 9px 4px;
+  }
+  .debrief .attempt,
+  .debrief .attempt.prior,
+  .debrief table {
+    font-size: 12px;
+  }
+  .debrief th,
+  .debrief td {
+    padding: 6px 1px;
+  }
+  .debrief td:last-child,
+  .debrief th:last-child {
+    width: 26%;
+  }
+}

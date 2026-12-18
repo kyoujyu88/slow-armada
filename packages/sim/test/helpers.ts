@@ -1,5 +1,7 @@
 import {
   PLACEHOLDER,
+  systemBodies,
+  createShips,
   builtinAiCommands,
   step,
   type FactionId,
@@ -37,6 +39,7 @@ export function makeWorld(spec: WorldSpec): WorldState {
     position: { x, y },
     owner,
     capture: null,
+    ...systemBodies(0, id, false, true),
   }));
   const factions = Array.from({ length: factionCount }, (_, id) => ({
     id,
@@ -58,6 +61,7 @@ export function makeWorld(spec: WorldSpec): WorldState {
     return {
       id,
       owner: f.owner,
+      units: createShips(ships),
       ships,
       hp: ships * PLACEHOLDER.shipHp,
       position: { x: pos.x, y: pos.y },

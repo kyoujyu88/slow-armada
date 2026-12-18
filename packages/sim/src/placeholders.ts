@@ -24,9 +24,20 @@ export const PLACEHOLDER = {
   shortcutLanesPerSystem: 1,
 
   /** 通常航行の速さ（仮、内部単位/刻み）。 */
-  normalSpeedPerTick: 2,
+  normalSpeedPerTick: 1.25,
+  /** レーンの両端では誘導を受けて従来の速さで進む。 */
+  gateSpeedPerTick: 2,
   /** ハイパーレーンの速さ（仮、内部単位/刻み）。通常航行との差はテストプレイで決める。 */
-  laneSpeedPerTick: 6,
+  laneSpeedPerTick: 8,
+  /** 自力跳躍。近距離では準備不要のレーン、長距離では直通の跳躍が有利。 */
+  jumpChargeTicks: 80,
+  jumpSpeedPerTick: 3.75,
+  jamTicks: 50,
+  tacticTicks: 80,
+  cooldownTicks: 300,
+  salvoPower: 1.6,
+  shieldDamage: 0.35,
+  garrisonDamage: 0.9,
   /** 撤退で使う超空間航行の速さ（仮、内部単位/刻み）。 */
   hyperspaceSpeedPerTick: 10,
   /** レーンの出口（星系の直前の施設）から星系までの距離（仮）。ここは通常航行で進む。 */
@@ -61,12 +72,31 @@ export const PLACEHOLDER = {
   stormClosedTicks: 150,
 } as const;
 
-/** 星系の仮の名前。世界観・名前は未決のため番号だけにしている。 */
+/** 星系の仮の名前。試遊時に位置を覚えやすいように付けた仮称。 */
 export function placeholderSystemName(index: number): string {
-  return `星系-${String(index + 1).padStart(2, "0")}`;
+  return (
+    [
+      "ソレイユ",
+      "リゲル",
+      "スピカ",
+      "ミラ",
+      "アルタイル",
+      "ベガ",
+      "カペラ",
+      "デネブ",
+      "シリウス",
+      "アンタレス",
+      "アトラス",
+      "ポラリス",
+      "レグルス",
+      "ミモザ",
+      "フォボス",
+      "エリス",
+    ][index] ?? `星系-${String(index + 1).padStart(2, "0")}`
+  );
 }
 
 /** 勢力の仮の名前。世界観・勢力は未決。 */
 export function placeholderFactionName(index: number): string {
-  return `勢力${String.fromCharCode(65 + index)}`;
+  return ["連邦", "帝国"][index] ?? `勢力${String.fromCharCode(65 + index)}`;
 }

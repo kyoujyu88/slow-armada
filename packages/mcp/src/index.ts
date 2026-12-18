@@ -3,6 +3,7 @@
  *
  * - admiral.ts: MCP の2つの道具「状況を見る」「命令を出す」の中身。
  * - llm-client.ts: ローカルLLM（Ollama、OpenAI 互換のサーバー）への問い合わせ。
+ * - llm-governor.ts: 内政の委任と研究の選択。
  * - llm-admiral.ts: ローカルLLMの提督。つながらないときや返事が壊れているときは内蔵AIで続ける。
  * MCP サーバーとしての受け答え（外のAIがつなぐ口）は次の段階で作る。
  *
@@ -36,8 +37,10 @@ export {
   DEFAULT_SYSTEM_PROMPT,
   LLM_PLACEHOLDER,
   LlmAdmiral,
+  prepareModel,
   parseReply,
   replySchema,
   type AdmiralStatus,
   type LlmAdmiralOptions,
 } from "./llm-admiral.js";
+export { LlmGovernor } from "./llm-governor.js";

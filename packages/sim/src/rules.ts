@@ -1,3 +1,4 @@
+import { RESEARCH, techLevel } from "./research.js";
 import { PLACEHOLDER } from "./placeholders.js";
 import type {
   FactionId,
@@ -8,6 +9,7 @@ import type {
   Leg,
   StarSystem,
   SystemId,
+  TravelMode,
   Vec2,
   WorldState,
 } from "./types.js";
@@ -83,7 +85,12 @@ export function neighbors(state: WorldState, id: SystemId): SystemId[] {
  * レーンをたどる一番短い道（星系の並び、start は含まない）。たどれないときは null。
  * 嵐で止まっているレーンも道には入れる（着いたときに開くまで待つ）。
  */
-export function lanePath(state: WorldState, start: SystemId, goal: SystemId): SystemId[] | null {
+export function lanePath(
+  state: WorldState,
+  start: SystemId,
+  goal: SystemId,
+  owner?: FactionId,
+): SystemId[] | null {
   if (start === goal) return [];
   const n = state.systems.length;
   const best = new Array<number>(n).fill(Infinity);
@@ -102,6 +109,7 @@ export function lanePath(state: WorldState, start: SystemId, goal: SystemId): Sy
     const su = state.systems[u]!;
     for (const v of neighbors(state, u)) {
       const sv = state.systems[v]!;
+      if (owner !== undefined && v !== goal && needsJump(state, owner, v)) continue;
       const d = best[u]! + dist(su.position, sv.position);
       if (d < best[v]!) {
         best[v] = d;
@@ -129,27 +137,32 @@ export function nearestSystem(state: WorldState, point: Vec2): StarSystem | null
 }
 
 /** 艦隊がいまの場所から target へ向かう区間の並びを作る。 */
-export function planLegs(
-  state: WorldState,
-  fleet: Fleet,
-  target: SystemId,
-  mode: "normal" | "lane",
-): Leg[] | null {
+export function planLegs(state: WorldState, fleet: Fleet, target: SystemId, mode: TravelMode): Leg[] | null {
+  if (mode === "jump") {
+    if (jumpBlockedReason(state, fleet, target)) return null;
+    const charge =
+      techLevel(state, fleet.owner, "drive") >= 2 ? RESEARCH.jumpCharge : PLACEHOLDER.jumpChargeTicks;
+    return [{ from: fleet.atSystem, to: target, via: "jump", started: false, charge, totalCharge: charge }];
+  }
   if (mode === "normal") return [{ from: fleet.atSystem, to: target, via: "normal", started: true }];
   const legs: Leg[] = [];
   let start = fleet.atSystem;
   if (start === null) {
     // 宇宙空間にいるときは、まず通常航行で一番近い星系へ行ってからレーンに乗る
-    const near = nearestSystem(state, fleet.position);
+    const near = state.systems
+      .filter((s) => !needsJump(state, fleet.owner, s.id))
+      .sort(
+        (a, b) => distSq(a.position, fleet.position) - distSq(b.position, fleet.position) || a.id - b.id,
+      )[0];
     if (!near) return null;
     start = near.id;
     legs.push({ from: null, to: start, via: "normal", started: true });
   }
-  const path = lanePath(state, start, target);
+  const path = lanePath(state, start, target, fleet.owner);
   if (!path) return null;
   let from = start;
   for (const to of path) {
-    legs.push({ from, to, via: "lane", started: false });
+    legs.push({ from, to, via: "lane", started: false, ...(state.campaign ? { approaching: true } : {}) });
     from = to;
   }
   return legs;
@@ -179,7 +192,7 @@ export function isOnLane(fleet: Fleet): boolean {
 export function isExposed(fleet: Fleet): boolean {
   if (fleet.destroyed) return false;
   if (fleet.retreat?.phase === "hyperspace") return false;
-  return !isOnLane(fleet);
+  return !isOnLane(fleet) && !jumping(fleet);
 }
 
 /** faction から fleet が見えるか（暗黒空間の中は近くまで来ないと見えない）。 */
@@ -187,11 +200,12 @@ export function isVisibleTo(state: WorldState, fleet: Fleet, faction: FactionId)
   if (fleet.destroyed) return false;
   if (fleet.owner === faction) return true;
   if (fleet.retreat?.phase === "hyperspace") return false;
+  if (jumping(fleet)) return false;
   const targetDark = isInsideKind(state, fleet.position, "dark");
   const rangeSq = PLACEHOLDER.darkVisionRange * PLACEHOLDER.darkVisionRange;
   for (const own of state.fleets) {
     if (own.owner !== faction || own.destroyed) continue;
-    if (own.retreat?.phase === "hyperspace") continue;
+    if (own.retreat?.phase === "hyperspace" || jumping(own)) continue;
     const ownDark = isInsideKind(state, own.position, "dark");
     if (!targetDark && !ownDark) return true;
     if (distSq(own.position, fleet.position) <= rangeSq) return true;
@@ -226,6 +240,7 @@ export function retreatTarget(state: WorldState, fleet: Fleet): StarSystem | nul
 export function retreatBlockedReason(state: WorldState, fleet: Fleet): string | null {
   if (fleet.destroyed) return "destroyed";
   if (fleet.retreat) return "alreadyRetreating";
+  if (fleet.disabled) return "jammed";
   if (!fleet.inCombat) return "notInCombat";
   if (isInsideKind(state, fleet.position, "dark")) return "darkSpace";
   if (!retreatTarget(state, fleet)) return "noRetreatTarget";
@@ -240,6 +255,39 @@ export function fleetStatus(fleet: Fleet): FleetStatus {
   if (fleet.retreat?.phase === "hyperspace") return "hyperspace";
   if (fleet.retreat?.phase === "charging") return "charging";
   if (fleet.inCombat) return "combat";
-  if (fleet.order.kind === "move") return "moving";
+  if (fleet.order.kind !== "idle") return "moving";
   return "idle";
+}
+
+/** 暗礁・暗黒の星系は自力跳躍の制約があるため通常航行でも入域可能。 */
+export function needsJump(state: WorldState, owner: FactionId, target: SystemId) {
+  const s = state.systems[target];
+  return (
+    !!state.campaign &&
+    !!s &&
+    s.owner !== null &&
+    s.owner !== owner &&
+    !isInsideKind(state, s.position, "reef") &&
+    !isInsideKind(state, s.position, "dark")
+  );
+}
+
+export function jumping(f: Fleet) {
+  const leg = f.order.kind === "move" && f.order.legs[0];
+  return !!leg && leg.via === "jump" && leg.started;
+}
+
+export function jumpBlockedReason(state: WorldState, f: Fleet, target: SystemId) {
+  const s = state.systems[target];
+  if (!s) return "unknownSystem";
+  if (isInsideKind(state, f.position, "dark")) return "darkSpace";
+  if (isInsideKind(state, s.position, "reef")) return "reefExit";
+  return null;
+}
+
+export function hostileJammer(state: WorldState, owner: FactionId, target: SystemId) {
+  const s = state.systems[target];
+  return (
+    !!s && s.owner !== null && s.owner !== owner && state.campaign?.colonies[target]?.facility === "jammer"
+  );
 }

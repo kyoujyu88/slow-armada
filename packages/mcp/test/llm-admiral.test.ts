@@ -13,6 +13,7 @@ import {
   LLM_PLACEHOLDER,
   LlmAdmiral,
   LlmError,
+  prepareModel,
   parseReply,
   type CompleteRequest,
   type LlmClient,
@@ -46,7 +47,8 @@ function pickFirst(req: CompleteRequest): Promise<string> {
   );
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+// 模擬クライアントの Promise 完了までイベントループを回す。OS のタイマー精度に依存させない。
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 function fresh(seed = 3): WorldState {
   return createWorld(defaultUniverseConfig(seed));
@@ -68,6 +70,24 @@ async function run(world: WorldState, admiral: LlmAdmiral, ticks: number) {
 }
 
 describe("ローカルLLMの提督", () => {
+  it.each([true, false])("委任した第2艦隊だけがLLMと代行AIの対象になる（接続 %s）", async (connected) => {
+    const world = createWorld({ ...defaultUniverseConfig(1), map: "frontier", victory: "score" });
+    const llm = new MockLlm(connected ? pickFirst : () => Promise.reject(new LlmError("unreachable", "切断")));
+    const admiral = new LlmAdmiral(0, llm, { retryAfterTicks: 12 }, new Set([1]));
+    // 通常航行での進出と15秒の占領を終え、次の判断が生じるまで待つ。
+    const { issued, rejected } = await run(world, admiral, 500);
+    expect(llm.requests.length).toBeGreaterThan(1);
+    for (const req of llm.requests) {
+      expect(req.schema).toMatchObject({ properties: { fleetId: { enum: [1] } } });
+    }
+    expect(admiral.status().mode).toBe(connected ? "llm" : "fallback");
+    expect(issued.length).toBeGreaterThan(0);
+    expect(issued.every((c) => c.faction === 0 && c.command.fleetId === 1)).toBe(true);
+    expect(world.fleets[0]!.order.kind).toBe("idle");
+    expect(world.fleets[0]!.atSystem).toBe(world.factions[0]!.home);
+    expect(rejected).toEqual([]);
+  });
+
   it("状況の要約と、番号だけに縛ったスキーマで聞き、返事を核の命令にする", async () => {
     const world = fresh();
     const llm = new MockLlm(pickFirst);
@@ -156,7 +176,8 @@ describe("ローカルLLMの提督", () => {
     const admiral = new LlmAdmiral(AI, llm);
     admiral.tick(world, []);
     const asked = llm.requests[0]!;
-    const fleetId = (asked.schema as { properties: Record<string, { enum: number[] }> }).properties["fleetId"]!.enum[0]!;
+    const fleetId = (asked.schema as { properties: Record<string, { enum: number[] }> }).properties["fleetId"]!
+      .enum[0]!;
     // 返事を待つ間に、その艦隊の目の前へ敵艦隊を出して撃ち合いにする
     const fleet = world.fleets[fleetId]!;
     const enemy = world.fleets.find((f) => f.owner !== AI)!;
@@ -180,7 +201,8 @@ describe("ローカルLLMの提督", () => {
     const admiral = new LlmAdmiral(AI, llm);
     await run(world, admiral, 1);
     const asked = llm.requests[0]!;
-    const fleetId = (asked.schema as { properties: Record<string, { enum: number[] }> }).properties["fleetId"]!.enum[0]!;
+    const fleetId = (asked.schema as { properties: Record<string, { enum: number[] }> }).properties["fleetId"]!
+      .enum[0]!;
     // 画面の4倍速で10秒ほど考えたつもりで、一覧の期限を越えるまで返事を待たせる
     const waiting = await run(world, admiral, LIST_TTL_TICKS + 50);
     expect(waiting.issued.filter((c) => c.command.fleetId === fleetId)).toEqual([]);
@@ -198,11 +220,16 @@ describe("ローカルLLMの提督", () => {
     const llm = new MockLlm((req) => {
       const s = req.schema as { properties: Record<string, { enum: unknown[] }> };
       return Promise.resolve(
-        JSON.stringify({ listId: s.properties["listId"]!.enum[0], fleetId: s.properties["fleetId"]!.enum[0], option: 99 }),
+        JSON.stringify({
+          listId: s.properties["listId"]!.enum[0],
+          fleetId: s.properties["fleetId"]!.enum[0],
+          option: 99,
+        }),
       );
     });
     const admiral = new LlmAdmiral(AI, llm, { retryAfterTicks: 20 });
-    for (let i = 0; i < 30 && admiral.status().mode === "llm" && !world.result; i++) await run(world, admiral, 100);
+    for (let i = 0; i < 30 && admiral.status().mode === "llm" && !world.result; i++)
+      await run(world, admiral, 100);
     expect(admiral.status()).toMatchObject({ mode: "fallback", reason: "ローカルLLMの返事がうまくいかない" });
     admiral.takeNotes();
     const before = llm.requests.length;
@@ -229,5 +256,19 @@ describe("ローカルLLMの提督", () => {
     expect(rejected).toEqual([]);
     expect(admiral.status().decided).toBeGreaterThan(2);
     expect(admiral.status().failed).toBe(0);
+  });
+});
+
+describe("出航前のモデル準備", () => {
+  it("戦況を渡さずに提督と同じ応答形式を確認できる", async () => {
+    const client = new MockLlm(pickFirst);
+    await prepareModel(client);
+    expect(client.requests).toHaveLength(1);
+    expect(client.requests[0]!.timeoutMs).toBeGreaterThan(LLM_PLACEHOLDER.timeoutMs);
+    expect(client.requests[0]!.user).not.toContain("ソレイユ");
+  });
+  it("正常なHTTP応答でもテストの命令番号が違えば成功としない", async () => {
+    const client = new MockLlm(async () => JSON.stringify({ listId: "check", fleetId: 0, option: 3 }));
+    await expect(prepareModel(client)).rejects.toMatchObject({ kind: "badReply" });
   });
 });

@@ -1,22 +1,20 @@
+import { resolveCombat, clearManeuvers } from "./battle.js";
+import { RESEARCH, techLevel, setResearch, type ResearchEvent } from "./research.js";
 import { PLACEHOLDER } from "./placeholders.js";
-import {
-  dist,
-  findLane,
-  gatePosition,
-  isExposed,
-  isInsideKind,
-  isLaneClosed,
-  planLegs,
-  retreatBlockedReason,
-  retreatTarget,
-} from "./rules.js";
-import type { FactionId, Fleet, IssuedCommand, Vec2, WorldState } from "./types.js";
+import { jumping, retreatBlockedReason, retreatTarget } from "./rules.js";
+import { advance, makeOrder, navigate, navigationBlocked, type NavigationEvent } from "./navigation.js";
+import { advanceEconomy, startConstruction, totalPoints, type CivilEvent } from "./economy.js";
+import type { ResearchOrder, BuildOrder, FactionId, Fleet, IssuedCommand, WorldState } from "./types.js";
 
 /** 1刻みのあいだに起きた出来事。AI を出来事のときだけ呼ぶ仕組みの入口にもなる。 */
 export type SimEvent =
   | { type: "commandRejected"; tick: number; issued: IssuedCommand; reason: string }
-  | { type: "fleetArrived"; tick: number; fleetId: number; systemId: number }
+  | NavigationEvent
+  | CivilEvent
+  | ResearchEvent
+  | { type: "tacticStarted"; fleetId: number; tick: number; tactic: "salvo" | "shield" }
   | { type: "combatStarted"; tick: number; fleetId: number }
+  | { type: "shipDestroyed"; tick: number; fleetId: number; slot: number }
   | { type: "fleetDestroyed"; tick: number; fleetId: number }
   | { type: "retreatStarted"; tick: number; fleetId: number }
   | { type: "retreatJumped"; tick: number; fleetId: number; systemId: number }
@@ -40,7 +38,12 @@ export type SimEvent =
  * - 乱数は state.rng だけ。Math.random・時刻・画面の情報は使わない。
  * - 小数の計算は四則演算と Math.sqrt・Math.ceil だけにする（三角関数などは環境で結果が揺れうる）。
  */
-export function step(state: WorldState, commands: readonly IssuedCommand[] = []): SimEvent[] {
+export function step(
+  state: WorldState,
+  commands: readonly IssuedCommand[] = [],
+  builds: readonly BuildOrder[] = [],
+  research: readonly ResearchOrder[] = [],
+): SimEvent[] {
   const events: SimEvent[] = [];
   const tick = state.tick;
 
@@ -49,6 +52,8 @@ export function step(state: WorldState, commands: readonly IssuedCommand[] = [])
     return events;
   }
 
+  if (research.length) setResearch(state, research, events);
+  if (builds.length) startConstruction(state, builds, events);
   for (const issued of sortCommands(commands)) {
     const reason = applyCommand(state, issued, events);
     if (reason) events.push({ type: "commandRejected", tick, issued, reason });
@@ -58,6 +63,8 @@ export function step(state: WorldState, commands: readonly IssuedCommand[] = [])
   resolveCombat(state, events);
   finishRetreats(state, events);
   advanceCaptures(state, events);
+  advanceEconomy(state, events);
+  for (const f of state.fleets) if (f.disabled) f.disabled--;
   decideResult(state, events);
 
   state.tick = tick + 1;
@@ -77,12 +84,17 @@ export function commandRejectReason(state: WorldState, issued: IssuedCommand): s
   if (fleet.owner !== issued.faction) return "notOwner";
   if (fleet.destroyed) return "destroyed";
   switch (command.type) {
-    case "moveFleet":
+    case "tactic":
+      if (fleet.disabled) return "jammed";
       if (fleet.retreat) return "retreating";
-      if (!state.systems[command.target]) return "unknownSystem";
-      if (!planLegs(state, fleet, command.target, command.mode)) return "noRoute";
+      if (!fleet.inCombat) return "notInCombat";
+      if (fleet.tactic && fleet.tactic.ready > state.tick) return "cooldown";
       return null;
+    case "moveFleet":
+    case "sail":
+      return navigationBlocked(state, fleet, command);
     case "hold":
+      if (jumping(fleet)) return "inJump";
       return fleet.retreat ? "retreating" : null;
     case "retreat":
       return retreatBlockedReason(state, fleet);
@@ -96,12 +108,17 @@ function applyCommand(state: WorldState, issued: IssuedCommand, events: SimEvent
   const fleet = state.fleets[command.fleetId]!;
 
   switch (command.type) {
-    case "moveFleet": {
-      const legs = planLegs(state, fleet, command.target, command.mode) ?? [];
-      fleet.order =
-        legs.length === 0
-          ? { kind: "idle" }
-          : { kind: "move", target: command.target, mode: command.mode, legs };
+    case "moveFleet":
+    case "sail":
+      fleet.order = makeOrder(state, fleet, command);
+      return null;
+    case "tactic": {
+      fleet.tactic = {
+        kind: command.tactic,
+        until: state.tick + PLACEHOLDER.tacticTicks,
+        ready: state.tick + PLACEHOLDER.cooldownTicks,
+      };
+      events.push({ type: "tacticStarted", tick: state.tick, fleetId: fleet.id, tactic: command.tactic });
       return null;
     }
     case "hold": {
@@ -117,14 +134,31 @@ function applyCommand(state: WorldState, issued: IssuedCommand, events: SimEvent
     }
     case "retreat": {
       fleet.order = { kind: "idle" };
-      fleet.retreat = { phase: "charging", remaining: PLACEHOLDER.retreatChargeTicks };
+      fleet.retreat = {
+        phase: "charging",
+        remaining:
+          techLevel(state, fleet.owner, "defense") >= 2
+            ? RESEARCH.retreatCharge
+            : PLACEHOLDER.retreatChargeTicks,
+      };
       events.push({ type: "retreatStarted", tick: state.tick, fleetId: fleet.id });
       return null;
     }
   }
 }
 
-const COMMAND_RANK = { moveFleet: 0, hold: 1, retreat: 2 } as const;
+const COMMAND_RANK = { moveFleet: 0, sail: 1, hold: 2, tactic: 3, retreat: 4 } as const;
+
+function compareWaypoints(p: IssuedCommand, q: IssuedCommand) {
+  const a = "waypoints" in p.command ? p.command.waypoints : undefined;
+  const b = "waypoints" in q.command ? q.command.waypoints : undefined;
+  if (!a?.length || !b?.length) return (a?.length ?? 0) - (b?.length ?? 0);
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const d = a[i]!.x - b[i]!.x || a[i]!.y - b[i]!.y;
+    if (d) return d;
+  }
+  return a.length - b.length;
+}
 
 function sortCommands(commands: readonly IssuedCommand[]): IssuedCommand[] {
   return [...commands].sort(
@@ -133,7 +167,11 @@ function sortCommands(commands: readonly IssuedCommand[]): IssuedCommand[] {
       p.command.fleetId - q.command.fleetId ||
       COMMAND_RANK[p.command.type] - COMMAND_RANK[q.command.type] ||
       targetOf(p) - targetOf(q) ||
-      modeOf(p) - modeOf(q),
+      modeOf(p) - modeOf(q) ||
+      (p.command.type === "sail" && q.command.type === "sail"
+        ? p.command.point.x - q.command.point.x || p.command.point.y - q.command.point.y
+        : 0) ||
+      compareWaypoints(p, q),
   );
 }
 
@@ -142,28 +180,11 @@ function targetOf(c: IssuedCommand): number {
 }
 
 function modeOf(c: IssuedCommand): number {
-  return c.command.type === "moveFleet" && c.command.mode === "lane" ? 1 : 0;
+  if (c.command.type === "tactic") return c.command.tactic === "shield" ? 1 : 0;
+  return c.command.type === "moveFleet" ? ["normal", "lane", "jump"].indexOf(c.command.mode) : 0;
 }
 
 // ---- 移動 ----
-
-/** point から goal へ speed だけ進んだ位置。届くときは goal そのものと true を返す。 */
-function advance(point: Vec2, goal: Vec2, speed: number): { pos: Vec2; reached: boolean } {
-  const d = dist(point, goal);
-  if (d <= speed) return { pos: { x: goal.x, y: goal.y }, reached: true };
-  return {
-    pos: {
-      x: point.x + ((goal.x - point.x) / d) * speed,
-      y: point.y + ((goal.y - point.y) / d) * speed,
-    },
-    reached: false,
-  };
-}
-
-function normalSpeedAt(state: WorldState, point: Vec2): number {
-  const base = PLACEHOLDER.normalSpeedPerTick;
-  return isInsideKind(state, point, "reef") ? base * PLACEHOLDER.reefSpeedFactor : base;
-}
 
 function moveFleets(state: WorldState, events: SimEvent[]): void {
   for (const fleet of state.fleets) {
@@ -181,101 +202,9 @@ function moveFleets(state: WorldState, events: SimEvent[]): void {
       continue;
     }
 
-    // 撃ち合いの最中とための最中は動かない（ための間はその場で向きを変えるだけ）
-    if (fleet.retreat || fleet.inCombat) continue;
-    if (fleet.order.kind !== "move") continue;
-    moveAlongOrder(state, fleet, events);
-  }
-}
-
-function moveAlongOrder(state: WorldState, fleet: Fleet, events: SimEvent[]): void {
-  if (fleet.order.kind !== "move") return;
-  const leg = fleet.order.legs[0];
-  if (!leg) {
-    fleet.order = { kind: "idle" };
-    return;
-  }
-  const to = state.systems[leg.to]!;
-
-  if (leg.via === "lane") {
-    if (!leg.started) {
-      const lane = leg.from === null ? null : findLane(state, leg.from, leg.to);
-      if (!lane) {
-        // 道が消えている（作り直す）。ここには来ない想定だが、止まらないようにしておく
-        fleet.order = { kind: "idle" };
-        return;
-      }
-      if (isLaneClosed(state, lane)) return; // 嵐でレーンが止まっている間は入口で待つ
-      leg.started = true;
-    }
-    fleet.atSystem = null;
-    const gate = gatePosition(state, leg.from!, leg.to);
-    const r = advance(fleet.position, gate, PLACEHOLDER.laneSpeedPerTick);
-    fleet.position = r.pos;
-    // 出口に着いたら、そこから先は通常航行で星系に入る
-    if (r.reached) leg.via = "normal";
-    return;
-  }
-
-  fleet.atSystem = null;
-  const r = advance(fleet.position, to.position, normalSpeedAt(state, fleet.position));
-  fleet.position = r.pos;
-  if (!r.reached) return;
-  fleet.atSystem = to.id;
-  fleet.order.legs.shift();
-  if (fleet.order.legs.length === 0) {
-    fleet.order = { kind: "idle" };
-    events.push({ type: "fleetArrived", tick: state.tick, fleetId: fleet.id, systemId: to.id });
-  }
-}
-
-// ---- 撃ち合い ----
-
-function resolveCombat(state: WorldState, events: SimEvent[]): void {
-  const rangeSq = PLACEHOLDER.engageRange * PLACEHOLDER.engageRange;
-  const exposed = state.fleets.filter(isExposed);
-  const damage = new Map<number, number>();
-
-  for (const fleet of state.fleets) {
-    if (!isExposed(fleet)) {
-      fleet.inCombat = false;
-      continue;
-    }
-    let target: Fleet | null = null;
-    let targetD = Infinity;
-    for (const other of exposed) {
-      if (other.owner === fleet.owner) continue;
-      const dx = other.position.x - fleet.position.x;
-      const dy = other.position.y - fleet.position.y;
-      const d = dx * dx + dy * dy;
-      if (d > rangeSq) continue;
-      if (d < targetD || (d === targetD && target !== null && other.id < target.id)) {
-        target = other;
-        targetD = d;
-      }
-    }
-    const was = fleet.inCombat;
-    fleet.inCombat = target !== null;
-    if (fleet.inCombat && !was) events.push({ type: "combatStarted", tick: state.tick, fleetId: fleet.id });
-    // ための間はシールド以外を使えない（最初の範囲ではシールドもないので撃てない）
-    if (!target || fleet.retreat) continue;
-    damage.set(target.id, (damage.get(target.id) ?? 0) + fleet.ships * PLACEHOLDER.damagePerShipPerTick);
-  }
-
-  for (const fleet of state.fleets) {
-    const dmg = damage.get(fleet.id);
-    if (!dmg) continue;
-    fleet.hp = Math.max(0, fleet.hp - dmg);
-    fleet.ships = Math.ceil(fleet.hp / PLACEHOLDER.shipHp);
-    if (fleet.hp === 0) {
-      fleet.destroyed = true;
-      fleet.ships = 0;
-      fleet.inCombat = false;
-      fleet.retreat = null;
-      fleet.order = { kind: "idle" };
-      fleet.atSystem = null;
-      events.push({ type: "fleetDestroyed", tick: state.tick, fleetId: fleet.id });
-    }
+    // 交戦中は個艦だけが機動し、艦隊の作戦座標を固定する。
+    if (fleet.retreat || fleet.inCombat || fleet.disabled) continue;
+    navigate(state, fleet, state.tick, events);
   }
 }
 
@@ -293,6 +222,7 @@ function finishRetreats(state: WorldState, events: SimEvent[]): void {
       events.push({ type: "retreatCancelled", tick: state.tick, fleetId: fleet.id });
       continue;
     }
+    clearManeuvers(fleet);
     fleet.retreat = { phase: "hyperspace", target: target.id };
     fleet.order = { kind: "idle" };
     fleet.atSystem = null;
@@ -308,7 +238,7 @@ function advanceCaptures(state: WorldState, events: SimEvent[]): void {
     const present = state.fleets.filter((f) => !f.destroyed && f.atSystem === system.id && !f.retreat);
     const factions = [...new Set(present.map((f) => f.owner))];
     const only = factions.length === 1 ? factions[0]! : null;
-    const busy = present.some((f) => f.inCombat);
+    const busy = present.some((f) => f.inCombat || f.disabled);
     if (only === null || only === system.owner || busy) {
       system.capture = null;
       continue;
@@ -318,13 +248,14 @@ function advanceCaptures(state: WorldState, events: SimEvent[]): void {
     if (system.capture.ticks >= PLACEHOLDER.captureTicks) {
       const from = system.owner;
       system.owner = only;
+      if (state.campaign) state.campaign.colonies[system.id]!.project = null;
       system.capture = null;
       events.push({ type: "systemCaptured", tick: state.tick, systemId: system.id, faction: only, from });
     }
   }
 }
 
-// ---- 勝敗（最初の範囲は殲滅だけ） ----
+// ---- 勝敗（同時なら殲滅を先に判定） ----
 
 function decideResult(state: WorldState, events: SimEvent[]): void {
   for (const faction of state.factions) {
@@ -338,7 +269,18 @@ function decideResult(state: WorldState, events: SimEvent[]): void {
   const remaining = state.factions.filter((f) => !f.defeated);
   if (remaining.length <= 1 && state.factions.length > 1) {
     const winner = remaining[0]?.id ?? null;
-    state.result = { winner, tick: state.tick };
+    state.result = { winner, tick: state.tick, by: "annihilation" };
+    events.push({ type: "matchEnded", tick: state.tick, winner });
+    return;
+  }
+  const c = state.campaign;
+  if (c?.victory !== "score") return;
+  const scores = remaining
+    .map((f) => ({ id: f.id, value: totalPoints(c.accounts[f.id]!.points) }))
+    .sort((a, b) => b.value - a.value);
+  if (scores[0] && scores[0].value >= c.goal) {
+    const winner = scores[0].value === scores[1]?.value ? null : scores[0].id;
+    state.result = { winner, tick: state.tick, by: "score" };
     events.push({ type: "matchEnded", tick: state.tick, winner });
   }
 }

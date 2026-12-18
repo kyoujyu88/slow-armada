@@ -1,38 +1,52 @@
 <!doctype html>
 <html lang="ja">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>slow-armada（仮）</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: #04060c; color: #cfe3ff; overflow: hidden; }
-      body { font-family: system-ui, sans-serif; }
-      #view { position: fixed; inset: 0; cursor: crosshair; }
-      .panel {
-        position: fixed; padding: 8px 12px;
-        background: rgba(8, 14, 28, 0.78); border: 1px solid #1d3355; border-radius: 6px;
-        font-size: 13px; line-height: 1.6; pointer-events: none; white-space: pre;
-      }
-      #hud { top: 12px; left: 12px; }
-      #log { top: 12px; right: 12px; min-width: 240px; color: #a9c2e6; }
-      #help { bottom: 12px; left: 12px; font-size: 12px; color: #7f97bb; }
-      #banner {
-        position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
-        font-size: 28px; padding: 16px 32px; background: rgba(8, 14, 28, 0.9);
-        border: 1px solid #3a5f99; border-radius: 8px;
-      }
-    </style>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070e1a" />
+    <title>Slow Armada — 艦隊司令部</title>
+    <link rel="icon" href="./mark.svg" />
   </head>
   <body>
-    <div id="view"></div>
-    <div id="hud" class="panel"></div>
-    <div id="log" class="panel"></div>
-    <div id="help" class="panel">自軍（青）対 敵（赤）。敵の提督は内蔵AI、URL に ?llm=ollama&amp;model=モデル名 を付けるとローカルLLM。敵の艦隊をすべて沈めると勝ち。
-艦隊をクリックで選ぶ（Tab で切り替え）。星系をクリックでハイパーレーンで向かう、Shift+クリックで通常航行。
-R 撤退（交戦中だけ）  H 待機  Space 一時停止  1・2・3 速さ  N 新しい宇宙
-茶色: 暗礁宙域（遅くなる）  黒: 暗黒空間（中が見えない、撤退できない）  青: 宙域嵐（レーンが時々閉じる、赤い線）
-星系・艦隊・数字・色はすべて仮置きです。</div>
-    <div id="banner" hidden></div>
+    <header>
+      <div class="brand">
+        <img src="./mark.svg" alt="" /><strong>SLOW <b>ARMADA</b></strong>
+      </div>
+      <div id="totals"></div>
+      <div id="clock"></div>
+      <nav id="tools" aria-label="システム"></nav>
+    </header>
+    <main>
+      <section id="view" aria-label="星図">
+        <div id="chart">
+          <canvas id="routes"></canvas>
+          <div id="orbits"></div>
+          <div id="stars"></div>
+          <div id="ships"></div>
+          <div id="tokens"></div>
+          <button
+            id="drill-target"
+            aria-label="敵の交易路を封鎖する地点"
+            title="封鎖地点を選択"
+            hidden
+          ></button>
+        </div>
+        <div id="objective"></div>
+        <div id="map-tools"></div>
+        <div id="detail-view" hidden></div>
+        <div id="watch" hidden></div>
+        <div id="feed"></div>
+        <div id="zoom"></div>
+        <div id="toast" role="status" hidden></div>
+        <div id="tip" hidden></div>
+      </section>
+      <aside aria-label="司令部">
+        <nav id="tabs" aria-label="指揮対象"></nav>
+        <section id="controls"></section>
+        <div id="actions"></div>
+      </aside>
+    </main>
+    <dialog id="modal" aria-labelledby="modal-title"></dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
