@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLACEHOLDER, retreatTarget, step } from "../src/index.js";
+import { createShips, PLACEHOLDER, retreatTarget, step } from "../src/index.js";
 import { makeWorld, move, retreat, run, runUntil } from "./helpers.js";
 
 /** 撃ち合っている最中の2艦隊（0番が勢力0、1番が勢力1）。 */
@@ -123,6 +123,7 @@ describe("撤退", () => {
     const fleet = world.fleets[0]!;
     fleet.hp = PLACEHOLDER.retreatChargeTicks * 5 * PLACEHOLDER.damagePerShipPerTick;
     fleet.ships = Math.ceil(fleet.hp / PLACEHOLDER.shipHp);
+    fleet.units = createShips(5, fleet.hp);
     const events = run(world, PLACEHOLDER.retreatChargeTicks, [retreat(0, 0)]);
     expect(events).toContainEqual(expect.objectContaining({ type: "fleetDestroyed", fleetId: 0 }));
     expect(events.some((e) => e.type === "retreatJumped")).toBe(false);

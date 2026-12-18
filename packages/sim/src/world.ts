@@ -1,8 +1,7 @@
-import {
-  PLACEHOLDER,
-  placeholderFactionName,
-  placeholderSystemName,
-} from "./placeholders.js";
+import { createShips } from "./battle.js";
+import { systemBodies } from "./astronomy.js";
+import { createCampaign } from "./economy.js";
+import { PLACEHOLDER, placeholderFactionName, placeholderSystemName } from "./placeholders.js";
 import { createRng, nextInt, type RngState } from "./rng.js";
 import { distSq, segmentTouchesCircle } from "./rules.js";
 import type {
@@ -47,23 +46,32 @@ export function createWorld(config: UniverseConfig): WorldState {
   }
   const rng = createRng(config.seed);
 
-  const systems = placeSystems(config.systemCount, rng);
+  const preset = config.map === "frontier";
+  if (preset && (config.systemCount !== 10 || config.factionCount !== 2)) {
+    throw new WorldCreationError("ミラ宙域は10星系・2勢力専用");
+  }
+  const systems = preset ? frontierSystems() : placeSystems(config.systemCount, rng, config.seed);
   if (systems.length < config.systemCount) {
     throw new WorldCreationError(
       `星系を ${config.systemCount} 個置けなかった（置けたのは ${systems.length} 個）`,
     );
   }
-  const hyperlanes = buildLanes(systems, PLACEHOLDER.shortcutLanesPerSystem);
-  const homeIds = pickHomes(systems, config.factionCount, rng);
+  const hyperlanes = preset ? frontierLanes() : buildLanes(systems, PLACEHOLDER.shortcutLanesPerSystem);
+  const homeIds = preset ? [0, 9] : pickHomes(systems, config.factionCount, rng);
 
   const factions: Faction[] = [];
   for (let i = 0; i < config.factionCount; i++) {
     const home = homeIds[i]!;
     factions.push({ id: i, name: placeholderFactionName(i), home, defeated: false });
     systems[home]!.owner = i;
+    if (!preset) Object.assign(systems[home]!, systemBodies(config.seed, home, false, true));
   }
 
-  const hazards = config.hazards ? placeHazards(systems, hyperlanes, homeIds, rng) : [];
+  const hazards = !config.hazards
+    ? []
+    : preset
+      ? frontierHazards()
+      : placeHazards(systems, hyperlanes, homeIds, rng);
 
   const fleets: Fleet[] = [];
   for (const faction of factions) {
@@ -73,6 +81,7 @@ export function createWorld(config: UniverseConfig): WorldState {
         id: fleets.length,
         owner: faction.id,
         ships: config.shipsPerFleet,
+        units: createShips(config.shipsPerFleet),
         hp: config.shipsPerFleet * PLACEHOLDER.shipHp,
         position: { x: home.position.x, y: home.position.y },
         atSystem: home.id,
@@ -84,10 +93,20 @@ export function createWorld(config: UniverseConfig): WorldState {
     }
   }
 
-  return { tick: 0, rng, factions, systems, hyperlanes, hazards, fleets, result: null };
+  return {
+    ...(config.victory ? { campaign: createCampaign(config) } : {}),
+    tick: 0,
+    rng,
+    factions,
+    systems,
+    hyperlanes,
+    hazards,
+    fleets,
+    result: null,
+  };
 }
 
-function placeSystems(count: number, rng: RngState): StarSystem[] {
+function placeSystems(count: number, rng: RngState, seed: number): StarSystem[] {
   const size = PLACEHOLDER.universeSize;
   const minDistSq = PLACEHOLDER.minSystemDistance ** 2;
   const systems: StarSystem[] = [];
@@ -98,7 +117,14 @@ function placeSystems(count: number, rng: RngState): StarSystem[] {
     const p = { x, y };
     if (systems.some((s) => distSq(s.position, p) < minDistSq)) continue;
     const id = systems.length;
-    systems.push({ id, name: placeholderSystemName(id), position: p, owner: null, capture: null });
+    systems.push({
+      ...systemBodies(seed, id),
+      id,
+      name: placeholderSystemName(id),
+      position: p,
+      owner: null,
+      capture: null,
+    });
   }
   return systems;
 }
@@ -148,7 +174,7 @@ export function buildLanes(systems: StarSystem[], shortcutsPerSystem: number): H
   // 近道
   for (const s of systems) {
     const nearest = systems
-      .filter((o) => o.id !== s.id)
+      .filter((o) => o.id !== s.id && !keys.has(Math.min(s.id, o.id) + "-" + Math.max(s.id, o.id)))
       .map((o) => ({ id: o.id, d: distSq(o.position, s.position) }))
       .sort((p, q) => p.d - q.d || p.id - q.id)
       .slice(0, shortcutsPerSystem);
@@ -211,12 +237,7 @@ function pickHomes(systems: StarSystem[], count: number, rng: RngState): number[
 }
 
 /** 宙域を置く。母星には重ねない。置ける場所が見つからなかった分は置かない。 */
-function placeHazards(
-  systems: StarSystem[],
-  lanes: Hyperlane[],
-  homeIds: number[],
-  rng: RngState,
-): Hazard[] {
+function placeHazards(systems: StarSystem[], lanes: Hyperlane[], homeIds: number[], rng: RngState): Hazard[] {
   const plan: HazardKind[] = [];
   for (let i = 0; i < PLACEHOLDER.reefCount; i++) plan.push("reef");
   for (let i = 0; i < PLACEHOLDER.darkCount; i++) plan.push("dark");
@@ -234,9 +255,7 @@ function placeHazards(
       };
       // 母星から少し離す（母星のまわりで艦隊が身動きできなくならないように）
       const margin = radius + PLACEHOLDER.engageRange;
-      const nearHome = homeIds.some(
-        (h) => distSq(systems[h]!.position, center) < margin * margin,
-      );
+      const nearHome = homeIds.some((h) => distSq(systems[h]!.position, center) < margin * margin);
       if (nearHome) continue;
       // 嵐は、重なるレーンを（ほかの嵐の分も合わせて）すべて除いてもレーンの網が分かれない所にだけ置く。
       // 閉じている間もレーンでたどれる回り道が必ず残るようにするため（仕様書「宙域」の章）。
@@ -247,7 +266,7 @@ function placeHazards(
           const b = systems[lane.b]!.position;
           return !storms.some((h) => segmentTouchesCircle(a, b, h.center, h.radius));
         });
-        if (!isConnected(systems.length, open)) continue;
+        if (open.length === lanes.length || !isConnected(systems.length, open)) continue;
       }
       const phase = kind === "storm" ? nextInt(rng, PLACEHOLDER.stormPeriodTicks) : 0;
       hazards.push({ id: hazards.length, kind, center, radius, phase });
@@ -277,4 +296,57 @@ export function isConnected(count: number, lanes: readonly Hyperlane[]): boolean
     }
   }
   return seen.size === count;
+}
+
+// 手作業で配置した初回用マップ。両母星に2方向の出口、中央に迂回可能な嵐を置く。
+function frontierSystems(): StarSystem[] {
+  const coords: [number, number][] = [
+    [-480, -52],
+    [-306, 161],
+    [-265, -205],
+    [-110, 6],
+    [-60, 270],
+    [95, -254],
+    [125, 44],
+    [285, 214],
+    [312, -134],
+    [480, 74],
+  ];
+  return coords.map(([x, y], id) => ({
+    ...systemBodies(0, id, true),
+    id,
+    name: placeholderSystemName(id),
+    position: { x, y },
+    owner: null,
+    capture: null,
+  }));
+}
+
+function frontierLanes(): Hyperlane[] {
+  const pairs: [number, number][] = [
+    [0, 1],
+    [0, 2],
+    [1, 3],
+    [1, 4],
+    [2, 3],
+    [2, 5],
+    [3, 4],
+    [3, 6],
+    [4, 7],
+    [5, 6],
+    [5, 8],
+    [6, 7],
+    [6, 8],
+    [7, 9],
+    [8, 9],
+  ];
+  return pairs.map(([a, b]) => ({ a, b }));
+}
+
+function frontierHazards(): Hazard[] {
+  return [
+    { id: 0, kind: "reef", center: { x: -76, y: -187 }, radius: 88, phase: 0 },
+    { id: 1, kind: "dark", center: { x: 109, y: 218 }, radius: 87, phase: 0 },
+    { id: 2, kind: "storm", center: { x: 6, y: 12 }, radius: 79, phase: 168 },
+  ];
 }

@@ -24,6 +24,31 @@ describe("状況を見る", () => {
     expect(text.length).toBeLessThan(1500);
   });
 
+  it("点数戦の候補には勝利条件、所要時間と敵星系へ跳躍する選択肢がある", () => {
+    const w = createWorld({ ...defaultUniverseConfig(8), map: "frontier", victory: "score" });
+    const o = new AdmiralPort(0).observe(w, 0)!;
+    const summary = observationToText(o);
+    expect(summary).toContain("目標300点");
+    expect(summary).toContain("秒");
+    expect(
+      o.options.some(
+        (c) => c.command.type === "moveFleet" && c.command.mode === "jump" && c.command.target === 9,
+      ),
+    ).toBe(true);
+  });
+  it("実際に交戦している間だけ、使用可能な2戦術を提示する", () => {
+    const w = createWorld({ ...defaultUniverseConfig(9), map: "frontier", victory: "score" });
+    const port = new AdmiralPort(0);
+    const options = () => port.observe(w, 0)!.options.filter((o) => o.command.type === "tactic");
+    expect(options()).toHaveLength(0);
+    w.fleets[2]!.position = { ...w.fleets[0]!.position };
+    w.fleets[2]!.atSystem = 0;
+    step(w);
+    const choices = options();
+    expect(choices).toHaveLength(2);
+    step(w, [{ faction: 0, command: choices[0]!.command }]);
+    expect(options()).toHaveLength(0);
+  });
   it("ほかの勢力の艦隊は見られない", () => {
     const world = fresh();
     const port = new AdmiralPort(1);
@@ -74,8 +99,12 @@ describe("命令を出す", () => {
     const port = new AdmiralPort(1);
     const [f1, f2] = world.fleets.filter((f) => f.owner === 1);
     const o = port.observe(world, f1!.id)!;
-    expect(port.decide(world, { listId: o.listId, fleetId: f2!.id, option: 1 })).toMatchObject({ reason: "otherFleet" });
-    expect(port.decide(world, { listId: "nope", fleetId: f1!.id, option: 1 })).toMatchObject({ reason: "unknownList" });
+    expect(port.decide(world, { listId: o.listId, fleetId: f2!.id, option: 1 })).toMatchObject({
+      reason: "otherFleet",
+    });
+    expect(port.decide(world, { listId: "nope", fleetId: f1!.id, option: 1 })).toMatchObject({
+      reason: "unknownList",
+    });
     expect(port.decide(world, { listId: o.listId, fleetId: f1!.id, option: 99 })).toMatchObject({
       reason: "unknownOption",
     });
@@ -88,16 +117,22 @@ describe("命令を出す", () => {
 
     const old = port.observe(world, fleet.id)!;
     port.observe(world, fleet.id);
-    expect(port.decide(world, { listId: old.listId, fleetId: fleet.id, option: 1 })).toMatchObject({ reason: "stale" });
+    expect(port.decide(world, { listId: old.listId, fleetId: fleet.id, option: 1 })).toMatchObject({
+      reason: "stale",
+    });
 
     const o = port.observe(world, fleet.id)!;
     for (let i = 0; i <= LIST_TTL_TICKS; i++) step(world);
-    expect(port.decide(world, { listId: o.listId, fleetId: fleet.id, option: 1 })).toMatchObject({ reason: "stale" });
+    expect(port.decide(world, { listId: o.listId, fleetId: fleet.id, option: 1 })).toMatchObject({
+      reason: "stale",
+    });
 
     const o2 = port.observe(world, fleet.id)!;
     const moveOpt = o2.options.find((x) => x.command.type === "moveFleet")!;
     step(world, [{ faction: 1, command: moveOpt.command }]); // 待機中 → 移動中
-    expect(port.decide(world, { listId: o2.listId, fleetId: fleet.id, option: 1 })).toMatchObject({ reason: "stale" });
+    expect(port.decide(world, { listId: o2.listId, fleetId: fleet.id, option: 1 })).toMatchObject({
+      reason: "stale",
+    });
   });
 
   it("今は実行できない命令は受け付けない", () => {

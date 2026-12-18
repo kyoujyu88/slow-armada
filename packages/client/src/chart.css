@@ -1,0 +1,688 @@
+#view {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background:
+    linear-gradient(12deg, #05142644, #05091414),
+    url("/art/nebula.webp") center/cover #030915;
+  overflow: hidden;
+}
+#view::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 100px #010710aa;
+  z-index: -1;
+}
+#chart,
+#routes,
+#ships,
+#ships canvas,
+#stars,
+#tokens {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#chart {
+  cursor: crosshair;
+  overflow: hidden;
+}
+#chart:active {
+  cursor: grabbing;
+}
+#ships,
+#routes,
+#stars,
+#tokens {
+  pointer-events: none;
+}
+#ships canvas {
+  filter: drop-shadow(0 1px 2px #000);
+}
+.globe {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  width: var(--diameter, 25px);
+  height: var(--diameter, 25px);
+  background: url("/art/worlds.webp") no-repeat;
+  background-size: 300% 300%;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--light) 36%, transparent));
+  pointer-events: none;
+}
+#chart .system,
+#chart .token {
+  --hit: max(42px, calc(var(--diameter) + 16px));
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--hit);
+  height: var(--hit);
+  min-height: 0;
+  margin: calc(var(--hit) / -2) 0 0 calc(var(--hit) / -2);
+  padding: 0;
+  cursor: pointer;
+  background: none;
+  border: none;
+  pointer-events: auto;
+  border-radius: 50%;
+}
+#chart .system {
+  color: var(--team);
+}
+#chart .system .orbit {
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1px solid var(--team);
+  opacity: 0.5;
+}
+#chart .system.capital .orbit,
+#chart .system.ally .orbit,
+#chart .system.enemy .orbit {
+  opacity: 0.95;
+  border-width: 2px;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--team) 36%, transparent);
+}
+.system.capital .orbit:after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 1px dashed var(--team);
+  opacity: 0.55;
+}
+#chart .system.neutral .orbit {
+  border-style: solid;
+  border-color: #9fb8d6aa;
+}
+.system.neutral .orbit:after {
+  content: "";
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  top: 11%;
+  right: 11%;
+  border-radius: 50%;
+  background: #dbeeff;
+  box-shadow: 0 0 7px #9ccfff;
+}
+#chart .system .brackets {
+  position: absolute;
+  inset: -6px;
+  pointer-events: none;
+  background: conic-gradient(
+    from -14deg,
+    var(--gold) 0 28deg,
+    transparent 28deg 90deg,
+    var(--gold) 90deg 118deg,
+    transparent 118deg 180deg,
+    var(--gold) 180deg 208deg,
+    transparent 208deg 270deg,
+    var(--gold) 270deg 298deg,
+    transparent 298deg
+  );
+  border-radius: 50%;
+  mask: radial-gradient(closest-side, transparent calc(100% - 3px), black calc(100% - 2px));
+  opacity: 0;
+}
+#chart .system.target .brackets,
+#chart .system:hover .brackets {
+  opacity: 1;
+}
+#chart .system.target .orbit {
+  border-color: var(--gold);
+  box-shadow: 0 0 16px #ffbd5144;
+  opacity: 0.92;
+}
+#chart .system.target .star-name {
+  color: var(--gold);
+}
+.system:hover .globe {
+  transform: scale(1.12);
+}
+.star-name {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: #ecf4ff;
+  font-size: clamp(12px, 1vw, 16px);
+  letter-spacing: 0.045em;
+  font-weight: 650;
+  text-shadow:
+    0 2px 3px #000,
+    0 0 5px #000,
+    0 0 9px #001529;
+  line-height: 1.55;
+  background: radial-gradient(ellipse, #040c19bc, transparent 75%);
+  padding: 0 6px;
+}
+.capital .star-name,
+.target .star-name {
+  top: calc(100% + 9px);
+}
+.ally .star-name,
+.enemy .star-name {
+  color: var(--team);
+}
+.star-name small {
+  color: var(--captor);
+  font: 600 12px var(--num);
+}
+.system.capturing .meter {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(var(--captor) var(--progress), transparent 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 4px), black calc(100% - 3px));
+}
+#chart .token {
+  --hit: var(--size);
+  color: var(--team);
+  border-radius: 6px;
+  min-width: 24px;
+  min-height: 24px;
+}
+.token > span {
+  position: absolute;
+  left: 50%;
+  top: calc(100% - 2px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: #05111fe0;
+  border: 1px solid #42667574;
+  border-radius: 3px;
+  padding: 0 4px;
+  font: bold 11px/14px var(--num);
+  white-space: nowrap;
+}
+.token > span i {
+  height: 3px;
+  width: 18px;
+  background: linear-gradient(90deg, currentColor var(--hp), #3d4653 var(--hp));
+}
+.token::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(currentColor, currentColor) top left,
+    linear-gradient(currentColor, currentColor) top right,
+    linear-gradient(currentColor, currentColor) bottom left,
+    linear-gradient(currentColor, currentColor) bottom right;
+  background-size: 8px 2px;
+  background-repeat: no-repeat;
+}
+.token::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(currentColor, currentColor) top left,
+    linear-gradient(currentColor, currentColor) top right,
+    linear-gradient(currentColor, currentColor) bottom left,
+    linear-gradient(currentColor, currentColor) bottom right;
+  background-size: 2px 8px;
+  background-repeat: no-repeat;
+}
+.token.current::before,
+.token.current::after,
+.token:hover::before,
+.token:hover::after {
+  opacity: 1;
+}
+#chart .token.fighting {
+  box-shadow: 0 0 20px #ff5f4e35;
+}
+#objective,
+#map-tools,
+#feed,
+#zoom,
+#toast,
+#tip {
+  position: absolute;
+  z-index: 1;
+}
+#objective {
+  top: 24px;
+  left: 28px;
+  text-shadow: 0 1px 5px #050911;
+  pointer-events: none;
+}
+#objective button,
+#feed button {
+  pointer-events: auto;
+  background: none;
+  min-height: 22px;
+  padding: 0;
+  border: none;
+  color: #b6c8dc;
+  font-size: 13px;
+}
+#objective button:hover,
+#feed button:hover {
+  color: white;
+}
+#objective button span {
+  font-size: 11px;
+  color: #849bb2;
+}
+#objective button b {
+  font: 600 16px var(--num);
+}
+#objective button svg:first-child {
+  color: var(--gold);
+}
+.map-title {
+  font-weight: 650;
+  font-size: 21px;
+  letter-spacing: 0.095em;
+  gap: 11px;
+  line-height: 1.4;
+  margin-bottom: 6px;
+}
+.map-title i {
+  display: block;
+  width: 3px;
+  height: 19px;
+  background: var(--aqua);
+  box-shadow: 0 0 9px #72eaff70;
+}
+.map-title small {
+  font-size: 11px;
+  color: #bdd0e3;
+  letter-spacing: 0.1em;
+  padding: 2px 7px;
+  background: #17293a9c;
+  border: 1px solid #6a85994d;
+  border-radius: 4px;
+}
+#map-tools {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  top: 22px;
+  right: 24px;
+}
+#zoom {
+  bottom: 22px;
+  right: 24px;
+  display: flex;
+  background: #081420ea;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+#zoom button,
+#map-tools button {
+  background: #091724bd;
+  color: #c7d7eb;
+}
+#zoom button {
+  border: 0;
+  min-height: 34px;
+  border-radius: 0;
+  font: 500 13px var(--num);
+  padding: 0 5px;
+}
+#zoom button:last-child {
+  border-left: 1px solid var(--line);
+}
+#zoom button:hover,
+#map-tools button:hover {
+  background: #1d394a;
+}
+#feed {
+  left: 28px;
+  bottom: 21px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  text-shadow: 1px 1px 4px black;
+  background: radial-gradient(ellipse at bottom left, #040d1fe6, transparent 80%);
+  pointer-events: none;
+  max-width: 60%;
+}
+#feed button {
+  justify-self: start;
+  color: #b4cfdf;
+}
+#feed button span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#feed div {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#feed .danger {
+  color: var(--red);
+}
+#feed time {
+  color: var(--muted);
+  margin-right: 12px;
+  font: 13px var(--num);
+}
+#toast,
+#tip {
+  pointer-events: none;
+  border: 1px solid #46647a;
+  background: #091724f5;
+  box-shadow: 0 8px 38px #0009;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+#toast {
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 50%;
+  border-color: currentColor;
+}
+#tip {
+  z-index: 4;
+}
+@media (max-width: 1030px) {
+  #objective {
+    top: 14px;
+    left: 15px;
+  }
+  .map-title {
+    font-size: 17px;
+    margin-bottom: 2px;
+  }
+  #feed {
+    left: 16px;
+    bottom: 12px;
+    font-size: 12px;
+    max-width: 54%;
+  }
+  #zoom {
+    right: 12px;
+    bottom: 14px;
+  }
+  #map-tools {
+    top: 12px;
+    right: 14px;
+  }
+  #toast {
+    top: 12px;
+    font-size: 12px;
+    left: auto;
+    right: 58px;
+    transform: none;
+  }
+  .star-name {
+    font-size: 11px;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 680px), (max-height: 530px) {
+  #feed div,
+  .map-title small,
+  #tip {
+    display: none;
+  }
+  #feed {
+    bottom: 9px;
+    left: 12px;
+  }
+  #feed button,
+  #objective button {
+    font-size: 11px;
+  }
+  #zoom {
+    bottom: 6px;
+    right: 8px;
+  }
+  #zoom button {
+    height: 30px;
+    min-height: 30px;
+    min-width: 28px;
+  }
+  #objective {
+    top: 7px;
+    left: 10px;
+  }
+  .map-title {
+    font-size: 14px;
+    line-height: 1.1;
+    margin: 0;
+  }
+  #map-tools {
+    top: 6px;
+    right: 8px;
+  }
+  #map-tools button {
+    height: 30px;
+    width: 30px;
+  }
+  #toast {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: 91%;
+    width: max-content;
+    top: 5px;
+    padding: 6px 10px;
+  }
+  .star-name {
+    font-size: 10px;
+    gap: 1px;
+    top: 98%;
+    padding: 0 2px;
+  }
+  .star-name svg {
+    width: 10px;
+  }
+  .capital .star-name,
+  .target .star-name {
+    top: calc(100% + 3px);
+  }
+  #chart .system {
+    --hit: max(30px, calc(var(--diameter) + 9px));
+  }
+  .token > span {
+    font-size: 9px;
+    padding: 0 2px;
+    line-height: 10px;
+  }
+  .token > span i {
+    display: none;
+  }
+}
+
+@media (max-width: 1150px) {
+  .token > span {
+    font-size: 10px;
+    padding: 0 3px;
+  }
+  .token > span i {
+    width: 11px;
+  }
+}
+@media (max-width: 680px) {
+  .token > span {
+    font-size: 9px;
+    padding: 0 2px;
+  }
+}
+.opening {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 8px;
+}
+#objective .opening button {
+  font-size: 12px;
+  color: #d6eaef;
+  min-height: 27px;
+  background: #0b1c2cd1;
+  border: 1px solid #2c465b;
+  padding: 0 7px;
+  gap: 6px;
+}
+#objective .opening span {
+  font-size: 11px;
+  color: var(--aqua);
+  white-space: nowrap;
+}
+#objective .opening button.icon-btn {
+  width: 25px;
+  height: 27px;
+  padding: 0;
+  background: #09131e88;
+  border: 0;
+  color: #91aaba;
+}
+#objective .opening button:hover {
+  border-color: var(--aqua);
+  color: white;
+  background: #143246;
+}
+.opening .icon-btn svg {
+  width: 15px;
+}
+@media (max-width: 1100px) {
+  #objective .opening {
+    margin-top: 4px;
+  }
+  #objective .opening button {
+    font-size: 11px;
+    min-height: 25px;
+    gap: 4px;
+  }
+  #toast {
+    max-width: 40%;
+  }
+}
+@media (max-height: 610px), (max-width: 840px) and (orientation: landscape) {
+  #objective .opening {
+    display: none;
+  }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  #objective .opening span {
+    font-size: 10px;
+  }
+  #objective .opening {
+    margin-top: 1px;
+  }
+  #objective .opening button {
+    font-size: 11px;
+    min-height: 23px;
+  }
+  #toast {
+    max-width: 90%;
+    top: auto;
+    bottom: 47px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: max-content;
+  }
+}
+#objective .opening button[data-action="start"] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+#map-tools #resume {
+  color: var(--aqua);
+  width: auto;
+  min-height: 30px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+@media (max-width: 680px) {
+  #map-tools #resume {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+#view:has(#toast:not([hidden])) #resume {
+  display: none;
+}
+
+#drill-target {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  min-height: 0;
+  border-radius: 50%;
+  border: 1px dashed var(--gold);
+  color: var(--gold);
+  background: #291c0e94;
+  box-shadow: 0 0 18px #ffac4470;
+  transform: translate(-50%, -50%);
+}
+#drill-target:hover {
+  background: #704414c9;
+}
+#map-tools .exercises {
+  gap: 5px;
+  width: auto;
+  padding: 0 10px;
+  font-size: 13px;
+  min-height: 30px;
+}
+#map-tools .exercises svg {
+  color: var(--gold);
+}
+#objective .drill button {
+  padding: 5px 9px;
+  border-color: #957139;
+  background: #1b1917f0;
+}
+#objective .drill button span {
+  color: var(--gold);
+}
+@media (max-height: 610px), (max-width: 840px) and (orientation: landscape) {
+  #objective .opening.drill {
+    display: flex;
+  }
+  #objective .drill button {
+    font-size: 10px;
+    min-height: 21px;
+    padding: 2px 4px;
+  }
+}
+@media (max-width: 680px) {
+  #map-tools .exercises {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  #map-tools:has(#resume) .exercises span {
+    display: none;
+  }
+  #map-tools .exercises svg {
+    width: 14px;
+  }
+  #drill-target {
+    width: 23px;
+    height: 23px;
+  }
+}

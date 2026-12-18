@@ -11,10 +11,17 @@
  */
 import {
   commandRejectReason,
+  forecast,
+  PLACEHOLDER,
+  totalPoints,
   dist,
   fleetStatus,
   isVisibleTo,
   lanePath,
+  needsJump,
+  jumpBlockedReason,
+  jumping,
+  hostileJammer,
   nearestSystem,
   retreatTarget,
   type Command,
@@ -45,6 +52,7 @@ export interface Observation {
   /** この一覧の識別番号。「命令を出す」でそのまま答えてもらう。 */
   listId: string;
   tick: number;
+  campaign?: string;
   fleet: {
     id: FleetId;
     ships: number;
@@ -124,8 +132,14 @@ export class AdmiralPort {
 
     return {
       listId,
+      ...(state.campaign ? { campaign: campaignInfo(state, fleet) } : {}),
       tick: state.tick,
-      fleet: { id: fleet.id, ships: fleet.ships, status: fleetStatus(fleet), where: describeWhere(state, fleet) },
+      fleet: {
+        id: fleet.id,
+        ships: fleet.ships,
+        status: fleetStatus(fleet),
+        where: describeWhere(state, fleet),
+      },
       enemies: visibleEnemies(state, fleet),
       systems: nearbySystems(state, fleet),
       options,
@@ -166,6 +180,7 @@ export class AdmiralPort {
 /** 小さめのモデルに渡す短い文章。 */
 export function observationToText(o: Observation): string {
   const lines: string[] = [];
+  if (o.campaign) lines.push(o.campaign);
   lines.push(`一覧 ${o.listId}（艦隊 ${o.fleet.id}）`);
   lines.push(`自分の艦隊: ${o.fleet.ships}隻、${STATUS_TEXT[o.fleet.status]}、${o.fleet.where}`);
   if (o.enemies.length === 0) lines.push("見えている敵艦隊: なし");
@@ -182,6 +197,20 @@ export function observationToText(o: Observation): string {
   for (const opt of o.options) lines.push(`${opt.number}. ${opt.label}`);
   lines.push(`答え方: {"listId":"${o.listId}","fleetId":${o.fleet.id},"option":番号}`);
   return lines.join("\n");
+}
+
+function campaignInfo(state: WorldState, fleet: Fleet) {
+  const c = state.campaign!;
+  const scores = c.accounts.map((a, i) => (i === fleet.owner ? "自軍" : "敵軍") + totalPoints(a.points) + "点");
+  const victory = c.victory === "score" ? "目標" + c.goal + "点、" + scores.join("、") : "全艦撃破で勝利";
+  const here = fleet.atSystem === null ? null : state.systems[fleet.atSystem]!;
+  const capture =
+    here?.capture?.faction === fleet.owner
+      ? "。あと" +
+        Math.ceil((PLACEHOLDER.captureTicks - here.capture.ticks) / PLACEHOLDER.ticksPerSecond) +
+        "秒の駐留で占領。移動で中断"
+      : "";
+  return victory + "。自艦隊の耐久" + Math.ceil(fleet.hp) + "/" + c.capacity * PLACEHOLDER.shipHp + capture;
 }
 
 const STATUS_TEXT: Record<FleetStatus, string> = {
@@ -222,10 +251,7 @@ function visibleEnemies(state: WorldState, fleet: Fleet): Observation["enemies"]
 
 function nearbySystems(state: WorldState, fleet: Fleet): Observation["systems"] {
   return [...state.systems]
-    .sort(
-      (a, b) =>
-        dist(a.position, fleet.position) - dist(b.position, fleet.position) || a.id - b.id,
-    )
+    .sort((a, b) => dist(a.position, fleet.position) - dist(b.position, fleet.position) || a.id - b.id)
     .slice(0, NEARBY_SYSTEMS)
     .map((s) => ({
       id: s.id,
@@ -255,24 +281,40 @@ function travelCost(state: WorldState, fleet: Fleet, target: SystemId): number {
 
 /**
  * 選べる命令を5つ前後作る。
- * 撃ち合い中は「撤退」「その場で戦う（待機）」と、一番近い自分の星系へ下がる案。
+ * 撃ち合い中は戦術、撤退、交戦継続。
  * それ以外は、行き先の候補（奪われかけている自分の星系、敵艦隊のいる星系、近い敵や中立の星系）を
- * レーンで向かう形で3つまで、一番近い候補への通常航行、「待機」。
+ * 星系3件までと、最寄りへの別航法、待機。
  */
 function buildOptions(state: WorldState, fleet: Fleet): Option[] {
   const out: Omit<Option, "number">[] = [];
   const name = (id: SystemId) => state.systems[id]!.name;
   const faction = fleet.owner;
 
-  if (fleet.retreat) {
+  if (fleet.retreat || jumping(fleet) || fleet.disabled) {
     // 撤退が始まったら取り消せないので、選べる命令はない
     return [];
   }
 
   if (fleet.inCombat) {
+    if (state.campaign && (!fleet.tactic || fleet.tactic.ready <= state.tick)) {
+      out.push({
+        label: "一斉射撃（8秒間、攻撃力を60%上げる）",
+        command: { type: "tactic", fleetId: fleet.id, tactic: "salvo" },
+      });
+      out.push({
+        label: "防御シールド（8秒間、被害を65%軽減）",
+        command: { type: "tactic", fleetId: fleet.id, tactic: "shield" },
+      });
+    }
     const to = retreatTarget(state, fleet);
-    if (commandRejectReason(state, { faction, command: { type: "retreat", fleetId: fleet.id } }) === null && to) {
-      out.push({ label: `撤退する（ための後、${to.name} へ跳ぶ）`, command: { type: "retreat", fleetId: fleet.id } });
+    if (
+      commandRejectReason(state, { faction, command: { type: "retreat", fleetId: fleet.id } }) === null &&
+      to
+    ) {
+      out.push({
+        label: `撤退する（ための後、${to.name} へ跳ぶ）`,
+        command: { type: "retreat", fleetId: fleet.id },
+      });
     }
     out.push({ label: "その場で戦い続ける", command: { type: "hold", fleetId: fleet.id } });
     return out.map((o, i) => ({ ...o, number: i + 1 }));
@@ -306,17 +348,44 @@ function buildOptions(state: WorldState, fleet: Fleet): Option[] {
   const picks = scored.filter((c) => c.rank < 3).slice(0, MOVE_CANDIDATES);
   if (picks.length === 0) picks.push(...scored.slice(0, 1));
   for (const c of picks) {
+    const breach = needsJump(state, faction, c.id);
+    const mode = breach ? (jumpBlockedReason(state, fleet, c.id) ? "normal" : "jump") : "lane";
+    const action =
+      mode === "jump" ? "超空間で侵入" : mode === "normal" ? "入口まで通常航行" : "ハイパーレーンで向かう";
+    const site = state.campaign?.colonies[c.id]?.facility;
+    const risk = hostileJammer(state, faction, c.id)
+      ? "・ジャマーあり"
+      : site === "trade"
+        ? "・交易港"
+        : site === "lab"
+          ? "・研究所"
+          : "";
     out.push({
-      label: `${name(c.id)} へハイパーレーンで向かう（${c.reason}）`,
-      command: { type: "moveFleet", fleetId: fleet.id, target: c.id, mode: "lane" },
+      label: name(c.id) + " へ" + action + "（" + c.reason + risk + "）",
+      command: { type: "moveFleet", fleetId: fleet.id, target: c.id, mode },
     });
   }
   const nearest = [...picks].sort((a, b) => a.cost - b.cost || a.id - b.id)[0];
   if (nearest) {
-    out.push({
-      label: `${name(nearest.id)} へ通常航行で向かう（遅いが、途中で敵と出会える）`,
-      command: { type: "moveFleet", fleetId: fleet.id, target: nearest.id, mode: "normal" },
-    });
+    const target = nearest.id;
+    for (const mode of ["normal", "jump"] as const) {
+      if (
+        out.some(
+          (o) => o.command.type === "moveFleet" && o.command.target === target && o.command.mode === mode,
+        )
+      )
+        continue;
+      const action =
+        mode === "jump"
+          ? "超空間航行で直行"
+          : needsJump(state, faction, target)
+            ? "入口まで通常航行"
+            : "通常航行で向かう";
+      out.push({
+        label: name(target) + " へ" + action,
+        command: { type: "moveFleet", fleetId: fleet.id, target, mode },
+      });
+    }
   }
   out.push({
     label: fleet.order.kind === "move" ? "止まって待機する" : "ここで待機する",
@@ -325,5 +394,15 @@ function buildOptions(state: WorldState, fleet: Fleet): Option[] {
 
   return out
     .filter((o) => commandRejectReason(state, { faction, command: o.command }) === null)
-    .map((o, i) => ({ ...o, number: i + 1 }));
+    .map((o, i) => {
+      const plan = state.campaign && o.command.type === "moveFleet" ? forecast(state, fleet, o.command) : null;
+      const label = plan
+        ? o.label +
+          "、約" +
+          Math.ceil(plan.ticks / PLACEHOLDER.ticksPerSecond) +
+          "秒" +
+          (plan.gate !== null ? "、入口で停止" : "")
+        : o.label;
+      return { ...o, label, number: i + 1 };
+    });
 }

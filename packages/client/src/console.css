@@ -1,0 +1,888 @@
+aside {
+  width: var(--panel);
+  flex: none;
+  background: linear-gradient(175deg, #0f2032, #091421 58%, #0a1726);
+  border-left: 1px solid #375168;
+  display: flex;
+  flex-direction: column;
+  box-shadow: -6px 0 24px #02071266;
+  position: relative;
+}
+#tabs {
+  display: flex;
+  flex: none;
+  height: 54px;
+  background: #08131f;
+  border-bottom: 1px solid var(--rule);
+}
+#tabs button {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  letter-spacing: 0.07em;
+  font-weight: 600;
+}
+#tabs button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--aqua);
+  background: linear-gradient(0deg, #45e2ff14, transparent);
+  color: var(--aqua);
+}
+#tabs button:hover {
+  color: #eafaff;
+}
+#controls {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--pad);
+  min-height: 0;
+}
+.roster,
+.action-row,
+.tactics {
+  display: flex;
+  gap: 9px;
+}
+.roster button,
+.action-row button,
+.tactics button {
+  flex: 1;
+  min-width: 0;
+}
+.roster button {
+  font-size: 14px;
+  height: 42px;
+  padding: 0 7px;
+  gap: 6px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.roster button small {
+  font: 500 12px var(--jp);
+}
+.roster button[aria-pressed="true"] small {
+  color: var(--aqua);
+}
+.portrait {
+  margin: 15px calc(-1 * var(--pad)) 0;
+  position: relative;
+  height: clamp(128px, 17vh, 195px);
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    linear-gradient(0deg, #0c1928 2%, #0c19288f 25%, transparent 60%),
+    url("/art/flagship.webp") center 24%/100% auto no-repeat #061526;
+}
+.portrait.second {
+  background:
+    linear-gradient(0deg, #0c1928 3%, transparent 54%),
+    url("/art/escort.webp") center 36% / 100% auto no-repeat #081523;
+}
+.portrait .serial {
+  font: 600 10px var(--num);
+  letter-spacing: 0.18em;
+  position: absolute;
+  top: 9px;
+  left: var(--pad);
+  color: #acf0fa;
+}
+.portrait .icon-btn {
+  position: absolute;
+  top: 7px;
+  right: 12px;
+  height: 29px;
+  width: 29px;
+  background: #041323af;
+  color: #c6e2ee;
+  border-color: #52718499;
+}
+.ship-title {
+  position: absolute;
+  bottom: 6px;
+  left: var(--pad);
+  right: var(--pad);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ship-title strong {
+  font-size: 21px;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 5px #02070b;
+}
+.state {
+  font-size: 12px;
+  font-weight: 650;
+}
+.state:before {
+  display: block;
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  border-radius: 50%;
+}
+.row,
+.section-title {
+  justify-content: space-between;
+}
+.condition {
+  padding: 4px 0 18px;
+  border-bottom: 1px solid var(--rule);
+  --team: var(--aqua);
+}
+.condition.danger {
+  --team: var(--red);
+}
+.row {
+  font-size: 13px;
+  color: #bccdde;
+}
+.row b {
+  font: 600 15px var(--num);
+  color: #edf7fa;
+}
+.track {
+  display: flex;
+  gap: 3px;
+  margin-top: 9px;
+}
+.track i {
+  flex: 1;
+  display: block;
+  height: 5px;
+  background: #2b384d;
+  border-radius: 1px;
+  overflow: hidden;
+}
+.track b {
+  height: 100%;
+  display: block;
+  background: var(--team);
+  box-shadow: 0 0 7px var(--team);
+}
+.section-title {
+  margin: 16px 0 12px;
+}
+#controls > .section-title:first-child {
+  margin-top: 0;
+}
+button.auto {
+  min-height: 27px;
+  font-size: 12px;
+  padding: 0 7px;
+  color: #bad0e1;
+  gap: 4px;
+}
+.destination {
+  min-height: 40px;
+  background: #060f1b;
+  border: 1px solid #24394c;
+  padding: 5px 8px;
+  gap: 8px;
+  border-radius: 5px;
+  margin-bottom: 11px;
+}
+.destination .globe {
+  --diameter: 26px;
+}
+.destination b {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.destination > span {
+  font-size: 12px;
+  color: var(--team);
+}
+.destination button.icon-btn {
+  margin-left: auto;
+  height: 26px;
+  width: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.destination .pin {
+  min-height: 25px;
+  padding: 1px 6px;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--aqua);
+  white-space: nowrap;
+}
+.destination .undo {
+  color: var(--gold);
+}
+.destination:has(.pin) {
+  gap: 4px;
+}
+.destination:has(.pin) b {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.destination:has(.pin) .globe {
+  --diameter: 21px;
+}
+.modes,
+.facilities {
+  display: grid;
+  gap: 7px;
+}
+button.mode {
+  text-align: left;
+  padding: 9px 13px;
+  display: grid;
+  gap: 13px;
+  grid-template-columns: 23px 1fr auto;
+  background: #101f30;
+  border: 1px solid #293e53;
+  min-height: 55px;
+  color: #d9e6f3;
+}
+button.mode svg {
+  color: #9ab5cc;
+}
+button.mode strong,
+button.mode small {
+  display: block;
+}
+button.mode strong {
+  font-weight: 650;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+button.mode small {
+  line-height: 1.5;
+  font-size: 12px;
+}
+button.mode b {
+  font: 600 15px var(--num);
+}
+button.mode[aria-pressed="true"] {
+  border-color: #60dbe4;
+  background: linear-gradient(102deg, #123945, #0e2a39);
+  color: #a5fcfd;
+  box-shadow: inset 3px 0 var(--aqua);
+}
+button.mode[aria-pressed="true"] svg,
+button.mode[aria-pressed="true"] b {
+  color: var(--aqua);
+}
+button.mode[aria-pressed="true"] small {
+  color: #a0cad4;
+}
+.facilities .suggested {
+  border-color: #a7854c;
+  box-shadow: inset 3px 0 var(--gold);
+  background: linear-gradient(95deg, #322a1c, #172332);
+}
+.suggested em {
+  color: var(--gold);
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+}
+button.mode:disabled {
+  opacity: 0.62;
+}
+.hint {
+  font-size: 12px;
+  color: #a6b9cc;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 11px 0 0;
+  line-height: 1.65;
+}
+.hint svg {
+  flex: none;
+  margin-top: 2px;
+}
+#actions {
+  padding: 14px var(--pad) max(var(--pad), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+  background: #0c1826;
+}
+#actions > button {
+  width: 100%;
+}
+.action-row {
+  margin-bottom: 10px;
+}
+.action-row button {
+  min-height: 35px;
+  font-size: 13px;
+}
+.action-row .danger {
+  border-color: #914844;
+  background: #351e23;
+  color: var(--red);
+}
+.ongoing {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--gold);
+}
+.breakdown {
+  display: flex;
+  padding: 12px 0;
+  background: #050f1b;
+  border: 1px solid #203247;
+  border-radius: 6px;
+}
+.breakdown div {
+  text-align: center;
+  flex: 1;
+  color: #b5c8d9;
+  font-size: 13px;
+}
+.breakdown div + div {
+  border-left: 1px solid var(--rule);
+}
+.breakdown b {
+  display: block;
+  color: white;
+  font: 600 18px var(--num);
+  margin-top: 3px;
+}
+.breakdown small {
+  color: var(--aqua);
+}
+.colonies {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.colonies button {
+  font-size: 12px;
+  gap: 4px;
+  padding: 3px 8px;
+}
+.colonies .globe {
+  --diameter: 18px;
+}
+.engagement {
+  display: grid;
+  gap: 9px;
+}
+.opponent {
+  padding: 10px;
+  border: 1px solid #733e46;
+  border-radius: 5px;
+  background: #341e27;
+}
+.opponent small {
+  display: block;
+  margin-top: 6px;
+  color: #ffc0ae;
+}
+.tactics button[aria-pressed="true"]:disabled {
+  opacity: 0.9;
+}
+.opponent .row {
+  color: var(--red);
+}
+.tactics {
+  margin-top: 12px;
+}
+.tactics button {
+  flex-direction: column;
+  padding: 14px 4px;
+  gap: 5px;
+}
+.tactics button svg {
+  color: var(--aqua);
+}
+.tactics button:first-child svg {
+  color: var(--gold);
+}
+@media (min-height: 980px) and (min-width: 1200px) {
+  button.mode {
+    padding: 12px 15px;
+    min-height: 66px;
+  }
+  button.mode strong {
+    font-size: 16px;
+  }
+  .portrait {
+    height: 165px;
+  }
+  .modes {
+    gap: 10px;
+  }
+  .section-title {
+    margin: 23px 0 17px;
+  }
+}
+@media (max-height: 880px) {
+  :root body {
+    --header: 56px;
+    --pad: 15px;
+  }
+  #tabs {
+    height: 46px;
+  }
+  .roster button {
+    height: 36px;
+  }
+  .portrait {
+    margin-top: 10px;
+    height: 126px;
+  }
+  .section-title {
+    margin: 11px 0 8px;
+  }
+  .condition {
+    padding-bottom: 12px;
+  }
+  button.mode {
+    padding: 6px 11px;
+    min-height: 49px;
+  }
+  button.mode small {
+    font-size: 11.5px;
+  }
+  .destination {
+    min-height: 36px;
+    padding: 3px 8px;
+    margin-bottom: 8px;
+  }
+  #actions {
+    padding-top: 10px;
+    padding-bottom: 12px;
+  }
+  .action-row {
+    margin-bottom: 8px;
+  }
+  .hint {
+    margin-top: 8px;
+  }
+}
+@media (max-height: 785px) {
+  :root body {
+    --header: 52px;
+    --pad: 13px;
+  }
+  #tabs {
+    height: 42px;
+  }
+  .portrait {
+    height: 106px;
+    background-position: 50% 40%;
+    margin-top: 8px;
+  }
+  .ship-title strong {
+    font-size: 18px;
+  }
+  .ship-title {
+    bottom: 1px;
+  }
+  .condition {
+    padding-bottom: 9px;
+  }
+  #controls {
+    padding-top: 10px;
+    padding-bottom: 6px;
+  }
+  .section-title {
+    margin: 9px 0 6px;
+  }
+  .modes {
+    gap: 5px;
+  }
+  button.mode {
+    padding: 5px 10px;
+    min-height: 46px;
+  }
+  .action-row button {
+    min-height: 32px;
+  }
+  #actions button.primary {
+    min-height: 40px;
+  }
+  #actions {
+    padding: 9px var(--pad) 10px;
+  }
+}
+@media (max-height: 690px) {
+  .portrait {
+    height: 76px;
+    background-position: 50% 43%;
+  }
+  .portrait .serial {
+    display: none;
+  }
+  .portrait .icon-btn {
+    top: 3px;
+  }
+  .section-title {
+    margin: 5px 0;
+  }
+  .condition {
+    padding-bottom: 6px;
+  }
+  .condition .track {
+    margin-top: 4px;
+  }
+  .roster button {
+    height: 32px;
+    min-height: 32px;
+  }
+  .modes button.mode {
+    min-height: 36px;
+    padding: 5px;
+  }
+  .modes button.mode small {
+    display: none;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 680px) {
+  aside {
+    height: clamp(270px, 45dvh, 430px);
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+  #tabs {
+    height: 37px;
+  }
+  #tabs button {
+    font-size: 13px;
+  }
+  #controls {
+    padding: 8px 12px;
+  }
+  #controls > .portrait {
+    display: none;
+  }
+  .roster button {
+    height: 32px;
+    min-height: 32px;
+  }
+  .condition {
+    padding: 5px 0 6px;
+  }
+  .condition .track {
+    margin-top: 3px;
+  }
+  .section-title {
+    margin: 6px 0;
+  }
+  .section-title h2 {
+    font-size: 13px;
+  }
+  .destination {
+    min-height: 30px;
+    padding: 1px 8px;
+    margin-bottom: 6px;
+  }
+  #controls .modes {
+    display: flex;
+    gap: 5px;
+  }
+  #controls .modes button.mode {
+    display: flex;
+    flex: 1;
+    gap: 1px;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    padding: 5px 2px;
+  }
+  .modes button.mode svg {
+    width: 17px;
+    height: 17px;
+  }
+  .modes button.mode strong {
+    font-size: 11px;
+    white-space: nowrap;
+    letter-spacing: 0;
+  }
+  .modes button.mode small {
+    display: none;
+  }
+  .modes button.mode b {
+    font-size: 13px;
+  }
+  #actions {
+    display: flex;
+    gap: 6px;
+    padding: 7px 12px max(env(safe-area-inset-bottom), 9px);
+  }
+  #actions .action-row {
+    flex: 1.1;
+    margin: 0;
+    gap: 5px;
+  }
+  #actions .action-row button {
+    padding: 0 4px;
+    font-size: 12px;
+    gap: 3px;
+  }
+  #actions > button {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    letter-spacing: 0.02em;
+    gap: 4px;
+    min-height: 38px;
+  }
+  .hint {
+    margin-top: 6px;
+  }
+  .tactics button {
+    padding: 4px;
+  }
+}
+
+@media (max-height: 530px) and (min-width: 681px) {
+  :root body {
+    --header: 42px;
+    --pad: 9px;
+  }
+  #controls .portrait,
+  .condition .track,
+  .section-title h2,
+  .modes button.mode small,
+  .modes button.mode svg,
+  .hint svg {
+    display: none;
+  }
+  #tabs {
+    height: 31px;
+  }
+  #tabs button {
+    font-size: 13px;
+    min-height: 30px;
+  }
+  #controls {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  .roster button {
+    height: 27px;
+    min-height: 27px;
+    font-size: 12px;
+  }
+  .condition {
+    padding: 3px 0;
+    border: 0;
+    margin-right: 72px;
+  }
+  .condition .row {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .condition .row small {
+    display: none;
+  }
+  .condition .row b {
+    font-size: 12px;
+  }
+  .condition + .section-title {
+    position: absolute;
+    right: 9px;
+    top: 64px;
+    margin: 0;
+  }
+  button.auto {
+    font-size: 10px;
+    min-height: 21px;
+  }
+  .destination {
+    min-height: 24px;
+    padding: 0 5px;
+    margin-bottom: 4px;
+  }
+  .destination .globe {
+    --diameter: 21px;
+  }
+  #controls .modes {
+    display: flex;
+    gap: 4px;
+  }
+  #controls .modes button.mode {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    padding: 4px 0;
+    min-height: 38px;
+  }
+  .modes button.mode strong {
+    font-size: 10px;
+    white-space: nowrap;
+    letter-spacing: 0;
+  }
+  .modes button.mode b {
+    font-size: 13px;
+  }
+  .hint,
+  .ongoing {
+    font-size: 11px;
+    margin: 3px 0;
+  }
+  #actions {
+    display: flex;
+    gap: 5px;
+    padding: 6px;
+  }
+  #actions .action-row {
+    flex: 1.3;
+    margin: 0;
+    gap: 3px;
+  }
+  #actions .action-row button,
+  #actions button.primary {
+    min-height: 32px;
+    font-size: 12px;
+    padding: 0 3px;
+    letter-spacing: 0;
+  }
+  #actions .action-row button svg,
+  #actions button.primary svg {
+    display: none;
+  }
+  #actions > button {
+    flex: 1;
+  }
+  .tactics {
+    margin-top: 3px;
+  }
+  .tactics button {
+    padding: 2px;
+    gap: 1px;
+    font-size: 12px;
+  }
+  .tactics button svg {
+    display: none;
+  }
+}
+@media (max-height: 760px) and (max-width: 680px) {
+  aside {
+    height: clamp(269px, 48dvh, 354px);
+  }
+  #controls .portrait {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  #actions .action-row button svg {
+    display: none;
+  }
+  #actions button.primary {
+    padding: 0 5px;
+  }
+}
+#tabs button {
+  padding: 0 4px;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: clamp(12px, 1vw, 15px);
+  letter-spacing: 0.04em;
+}
+#tabs button[data-do="tech"] {
+  flex: 0.72;
+}
+#tabs button.ready:not([aria-pressed="true"]) {
+  color: var(--gold);
+}
+.lab-progress {
+  background: #07121e;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+}
+.lab-progress .row {
+  font-size: 12px;
+}
+.lab-progress .row b {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.research {
+  display: grid;
+  gap: 10px;
+}
+.research button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 14px;
+  text-align: left;
+}
+.research strong,
+.research span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.research strong {
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+.research strong small {
+  margin-left: auto;
+}
+.research span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.research span b {
+  color: #c2cede;
+  background: #081523;
+  border-radius: 3px;
+  font: 600 12px var(--num);
+  height: 20px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  flex: none;
+}
+.research span.ally,
+.research span.ally b,
+.research button[aria-pressed="true"] small {
+  color: var(--aqua);
+}
+.research button[aria-pressed="true"] {
+  opacity: 1;
+  box-shadow: inset 3px 0 var(--aqua);
+}
+.research button:disabled:not([aria-pressed="true"]) {
+  opacity: 0.68;
+}
+@media (max-height: 830px), (max-width: 760px) {
+  .research {
+    gap: 6px;
+  }
+  .research button {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+  .lab-progress {
+    padding: 10px;
+  }
+  .lab-progress .hint {
+    margin-top: 5px;
+  }
+}
+@media (max-width: 850px) {
+  #tabs button {
+    font-size: 12px;
+    gap: 3px;
+  }
+  #tabs button svg {
+    width: 16px;
+  }
+}

@@ -6,9 +6,14 @@ export { commandRejectReason, step, type SimEvent } from "./step.js";
 export { cloneState, hashState } from "./hash.js";
 export { builtinAiCommands } from "./ai.js";
 export {
+  hostileJammer,
+  jumping,
+  jumpBlockedReason,
+  needsJump,
   dist,
   distSq,
   fleetStatus,
+  findLane,
   gatePosition,
   isExposed,
   isInside,
@@ -26,3 +31,8 @@ export {
   segmentTouchesCircle,
   type FleetStatus,
 } from "./rules.js";
+export * from "./economy.js";
+export * from "./navigation.js";
+export * from "./research.js";
+export * from "./astronomy.js";
+export { createShips, shipTotals, deployLegacyBattle } from "./battle.js";
